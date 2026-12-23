@@ -10,11 +10,11 @@ During weekday market hours the backend polls in batches of 50, then publishes t
 
 Select a row to load up to five three-month chunks of daily NSE history, five-minute broker bars or corporate actions. Daily charts show the latest 65 bars. Technical scans use the current filtered list at launch. A full scan can take hours. Narrow by sector sample, watchlist or liquidity for faster results. Missing data is counted. The legacy 50-stock views and index pulse use a separate Yahoo snapshot updated by python refresh.py. NSE indices shows official daily index data.
 
-The option chain requests up to 50 contracts nearest spot for a selected index and expiry. PCR covers displayed strikes only. Simulations omit spreads, taxes and slippage. No automatic orders. The paper account starts with one million virtual rupees. Alerts display only in the open NSE universe view.
+The option chain requests up to 50 contracts nearest spot for a selected index and expiry. PCR covers displayed strikes only. Simulations omit spreads, taxes and slippage. No automatic orders. The paper account starts with one million virtual rupees. Tab alerts need the universe view. Background rules are under Bots & alerts.
 
 ## Streaming and research
 
-Install websocket-client from requirements.txt. Orbit uses the existing local Angel One package for an authenticated Smart Stream connection. Visible rows, alert symbols and watchlist entries share a 200-symbol limit. The newest active tab controls subscriptions. LTP and change in the table can update from packets less than 60 seconds old. Other fields, breadth, filters and the rest of the universe use paced snapshots. Trading-session performance remains unverified.
+Install websocket-client from requirements.txt. Orbit uses the existing local Angel One package for an authenticated Smart Stream connection. Orbit requests up to three 1,000-token sockets for mapped NSE EQ instruments. If capacity drops, other symbols rotate every 45 seconds and enabled rules take priority. The dashboard distinguishes currently received symbols from unique symbols since startup. Unmapped instruments use snapshots. Socket rotation can miss intervening ticks. LTP and change in the table can update from packets less than 60 seconds old. Other fields, breadth, filters and the rest of the universe use paced snapshots. Trading-session performance remains unverified.
 
 FII/DII shows provisional cash totals from NSE and stores dates fetched locally. Exchange news provides searchable announcements, events, IPO records and pre-open data when available. These reports are requested when opened.
 
@@ -22,4 +22,10 @@ Greeks use a European Black-Scholes model with a fixed 6% annual rate, zero divi
 
 ## Coverage gaps
 
-Full Phoenix feature parity has not been reached. Regulatory lists, fundamental screens, complete expired-contract archives, automated strategies and background notifications remain outstanding. No real order routes are exposed.
+Full Phoenix feature parity has not been reached. Regulatory lists, fundamental screens, complete expired-contract archives, live order execution and remote push delivery remain outside this build. No real order routes are exposed.
+
+## Bots & alerts
+
+The local server must stay running. Browser tabs can close. No rules are enabled by default. Choose a mapped symbol and enable a rule explicitly. Alerts fire once and can be rearmed. Price conditions evaluate the first qualifying fresh tick. Percent alerts use the snapshot at creation. The server plays a Windows system sound and stores the last 500 events under cache. No external messages are sent.
+
+Paper bots simulate long positions with independent per-rule risk limits and no capital reservation. Breakout and pullback use price crossings. The EMA rule samples the first tick seen each minute and requires 21 samples. Signals use regular-session broker timestamps with a 60-second freshness bound. Exit thresholds are checked on each observed tick. A pause, connection gap, holiday or missing tick can leave a virtual position open. The 15:20 exit requires a tick before 15:30. Manual paper holdings are separate. Rules, simulated fills and event history are local. Run python -m unittest test_automation for synthetic checks.

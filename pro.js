@@ -1,5 +1,5 @@
 let scanRun=0,ranked=[]
-pages.push('NSE universe','Option chain','Paper & journal','Compare','Calculators','NSE indices','FII / DII','Exchange news')
+pages.push('NSE universe','Option chain','Paper & journal','Compare','Calculators','NSE indices','FII / DII','Exchange news','Bots & alerts')
 pages[0]='Index pulse';pages[1]='Daily scans · 50';pages[2]='Sector map · 50';pages[3]='Saved · 50';pages[4]='Strategy lab'
 let universe=[],marketInfo={},start=0,order=2,direction=-1,mode=2,tiles=false,filtered=[],picked=[],paper=JSON.parse(localStorage.paper||'[]'),alerts=JSON.parse(localStorage.alerts||'{}'),request=0
 const money=n=>n==null?'—':fmt(+n),num=n=>Number(n).toLocaleString('en-IN'),field=(id,label,v='')=>'<label>'+label+' <input style="width:110px" type=number step=any id="'+id+'" value="'+v+'"></label>',val=id=>Number($(id).value)
@@ -7,8 +7,9 @@ const scans=[['All EQ',()=>true],['★ Watchlist',r=>watch.includes(r[0])],['Tra
 const labels=['Symbol','LTP ₹','Change %','Open','High','Low','Volume','52W high','52W low','30D %','Feed IST','Source']
 function desk(i){scanRun++;
  $('body').oninput=null;page=i;request++;$('cards').style.display='none';$('foot').hidden=true;$('title').textContent=pages[i];$('stamp').textContent='';$('q').value='';$('q').oninput=()=>{if(page!==5){let v=$('q').value;desk(5);$('q').value=v}start=0;grid()}
- $('nav').innerHTML=[5,11,6,12,10,0,1,2,4,7,8,9].map(j=>btn(pages[j],'go('+j+')',i===j)).join('')
+ $('nav').innerHTML=[5,13,11,6,12,10,0,1,2,4,7,8,9].map(j=>btn(pages[j],'go('+j+')',i===j)).join('')
  $('body').innerHTML=''
+ if(i===13)return botView()
  if(i===12)return reportsView()
  if(i===11)return flowView()
  if(i===10)return showIndices()
@@ -46,7 +47,7 @@ function candles(rows,label='NSE daily candles'){
 }
 async function inspect(i){
  detailBars=null;let r=current=filtered[start+i],s=r[0],ticket=++request
- $('detail').innerHTML='<div class=row><h2>'+s+' · ₹'+money(r[1])+'</h2>'+pct(r[2])+btn('Close','closePanel()')+'</div><small>'+r[11]+' · '+r[10]+' IST</small><p>' +btn('5 min · Angel One','study(1)')+btn('Corporate actions','study(2)')+btn('Stage history','study(3)')+'</p><div id=study></div><div id=bars>Loading NSE history…</div><hr><div class=row>'+field('qty','Paper qty',1)+btn('Paper buy','trade(1)')+btn('Paper sell','trade(-1)')+'</div><p id=msg></p><div class=row>'+field('target','Alert ₹',alerts[s]?.[0]||'')+btn('Set alert','setAlert(true)')+btn('Remove','setAlert(false)')+'</div><p>Alerts update in the open NSE universe tab. Paper fills use the displayed snapshot.</p>'
+ $('detail').innerHTML='<div class=row><h2>'+s+' · ₹'+money(r[1])+'</h2>'+pct(r[2])+btn('Close','closePanel()')+'</div><small>'+r[11]+' · '+r[10]+' IST</small><p>' +btn('5 min · Angel One','study(1)')+btn('Corporate actions','study(2)')+btn('Stage history','study(3)')+'</p><div id=study></div><div id=bars>Loading NSE history…</div><hr><div class=row>'+field('qty','Paper qty',1)+btn('Paper buy','trade(1)')+btn('Paper sell','trade(-1)')+'</div><p id=msg></p><div class=row>'+field('target','Alert ₹',alerts[s]?.[0]||'')+btn('Tab alert','setAlert(true)')+btn('Remove','setAlert(false)')+'</div><p>Tab alerts update here. Use Bots & alerts for background rules. Paper fills use the displayed snapshot.</p>'
  $('detail').showModal()
  try{
  let r=await api('/history?s='+encodeURIComponent(s));if(ticket!==request)return
@@ -209,14 +210,14 @@ async function pollTicks(){
   if(!t)continue
   let [price,ts]=t,age=Date.now()-ts
   stamp=Math.max(stamp,ts)
-  if(age<0||age>60000||data.status!=='Connected'){if(row.cells[11].textContent==='Angel WS')row.cells[11].textContent='Last tick · stale';continue}
+  if(age<0||age>60000||!data.connected){if(row.cells[11].textContent==='Angel WS')row.cells[11].textContent='Last tick · stale';continue}
   let r=universe.find(x=>x[0]===s)
   if(!r||!r[12])continue
   fresh++;r[1]=price;r[2]=(price/r[12]-1)*100
   r[10]=new Date(ts).toLocaleString('sv-SE',{timeZone:'Asia/Kolkata'})
   row.cells[1].textContent=money(price);row.cells[2].innerHTML=pct(r[2]);row.cells[10].textContent=r[10];row.cells[11].textContent='Angel WS'
  }
- $('ws').textContent='Angel One WebSocket · '+data.status+' · '+(data.subscribed||0)+' subscribed · '+fresh+' visible quotes under 60s'+(stamp?' · Latest tick '+new Date(stamp).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST':'')+(fresh?'':' · Showing snapshot')
+ $('ws').textContent='Angel One WebSocket · '+data.status+' · '+data.connected+' sockets · '+data.seen+' current · '+data.totalSeen+' / '+data.mapped+' seen since start'+(data.status==='Partial'?' · rotating every 45s':'')+' · '+fresh+' visible quotes under 60s'+(stamp?' · Latest tick '+new Date(stamp).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST':'')+(fresh?'':' · Showing snapshot')
  }catch{if($('ws'))$('ws').textContent='Stream unavailable · showing cached quotes'}
  finally{setTimeout(pollTicks,1800)}
 }

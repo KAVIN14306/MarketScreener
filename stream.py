@@ -6,7 +6,11 @@ from urllib.request import Request,urlopen
 import socket
 state={'status':'Starting','count':0}
 prices={}
-wanted=set(['RELIANCE','SBIN','TCS','INFY'])
+channels=[]
+tracked=set()
+authlock=threading.Lock()
+credentials=None
+issued=0
 mutex=threading.Lock()
 def session():
  sys.path.insert(0,str(Path.home()/'.codex/market-mcp'))
@@ -27,56 +31,90 @@ def decode(b):
  t=b[2:27].split(b'\0')[0].decode()
  ts,ltp=struct.unpack_from('<qq',b,35)
  if ts>0 and ltp>0:return t,ts,ltp/100
-def stream(once=False):
- delay=10
+def auth():
+ global credentials,issued
+ with authlock:
+  if not credentials or time.time()-issued>21600:
+   credentials=session()
+   issued=time.time()
+  return credentials
+def worker(mapping,ch):
+ global issued
+ delay=8
  while True:
   ws=None
   try:
-   mapping={x['token']:x['symbol'][:-3] for x in master() if x['exch_seg']=='NSE' and x['symbol'].endswith('-EQ')}
-   state.update(status='Authenticating')
-   headers=session()
-   state.update(status='Connecting')
-   ws=websocket.create_connection('wss://smartapisocket.angelone.in/smart-stream',header=headers,timeout=15,redirect_limit=0)
+   ws=websocket.create_connection('wss://smartapisocket.angelone.in/smart-stream',header=auth(),timeout=18,redirect_limit=0)
    if ws.status!=101:raise ConnectionError()
    ws.settimeout(1)
-   active=set();beat=0;start=last=time.monotonic()
-   state.update(status='Connected')
+   last=time.monotonic();beat=0;seen=set()
+   import automation
+   active=set();check=0
+   ch.update(status='Connected',requested=0,seen=0,code=None)
    while True:
     tm=time.monotonic()
+    if tm>=check:
+     check=tm+2
+     ready=[x for x in channels if x['status']=='Connected']
+     idx=next(i for i,c in enumerate(ready) if c is ch)
+     priority=automation.symbols
+     fixed=[t for t,s in mapping.items() if s in priority]
+     rest=[t for t,s in mapping.items() if s not in priority]
+     if len(mapping)>len(ready)*1000 and rest:
+      start=(int(tm//45)*950)%len(rest)
+      rest=rest[start:]+rest[:start]
+     target=set((fixed+rest)[idx*1000:idx*1000+1000])
+     for action,group in [(0,active-target),(1,target-active)]:
+      if group:
+       ws.send(json.dumps(dict(correlationID='orbit'+str(action),action=action,params=dict(mode=1,tokenList=[dict(exchangeType=1,tokens=sorted(group))]))))
+       if not action:time.sleep(.3)
+     active=target
+     seen.intersection_update(target)
+     ch.update(requested=len(active),seen=len(seen))
     if tm-last>40:raise TimeoutError()
     if tm-beat>=10:ws.send('ping');beat=tm
-    with mutex:target=set(wanted)
-    ids={t for t,s in mapping.items() if s in target}
-    for action,group in [(0,active-ids),(1,ids-active)]:
-     if group:ws.send(json.dumps(dict(correlationID='orbitfeed1',action=action,params=dict(mode=1,tokenList=[dict(exchangeType=1,tokens=sorted(group))]))))
-    active=ids
-    state['subscribed']=len(ids)
-    if once and tm-start>13:
-     print(state,flush=True);return
     try:b=ws.recv()
     except websocket.WebSocketTimeoutException:continue
     if not b:raise ConnectionError()
     last=time.monotonic()
     if isinstance(b,str):
-     if b=='pong':state['heartbeat']=time.time()
+     if b=='pong':ch['heartbeat']=time.time();delay=8
      elif 'error' in b.lower():raise RuntimeError()
      continue
     item=decode(b)
-    if item and item[0] in mapping:
-     t,ts,px=item
-     with mutex:prices[mapping[t]]=[px,ts]
-     state['count']+=1
-    delay=10
-  except Exception as e:
-   state.update(status='Retrying',reason=type(e).__name__,subscribed=0)
-   if once:print(state,getattr(e,'status_code',None));return
+    if item and item[0] in active:
+     token,ts,px=item
+     seen.add(token);ch['seen']=len(seen)
+     symbol=mapping[token]
+     with mutex:
+      if ts<prices.get(symbol,(0,0))[1]:continue
+      prices[symbol]=[px,ts]
+     if 0<=time.time()*1000-ts<60000:
+      from automation import accept
+      accept(symbol,ts,px)
+  except Exception as exc:
+   if getattr(exc,'status_code',0) in (401,403) and time.time()-issued>60:issued=0
+   ch.update(status='Retrying',requested=0,seen=0,reason=type(exc).__name__,code=getattr(exc,"status_code",None))
   finally:
    if ws:ws.close()
-  time.sleep(delay);delay=min(delay*2,300)
+  time.sleep(max(90,delay) if ch.get('code')==429 else delay);delay=min(300,delay*2)
+def stream():
+ while True:
+  try:
+   pairs=sorted((x['token'],x['symbol'][:-3]) for x in master() if x['exch_seg']=='NSE' and x['symbol'].endswith('-EQ'))
+   if pairs:break
+  except Exception:pass
+  time.sleep(60)
+ tracked.update(s for t,s in pairs[:3000])
+ for i in range(0,min(3000,len(pairs)),1000):
+  ch=dict(status='Starting',requested=0,seen=0)
+  channels.append(ch)
+  threading.Thread(target=worker,args=(dict(pairs[:3000]),ch),daemon=True).start()
+  time.sleep(10)
 def ticks(symbols):
  with mutex:
-  wanted.clear();wanted.update(symbols[:200])
-  return dict(**state,ticks={s:prices[s] for s in wanted if s in prices})
+  good=sum(c['status']=='Connected' for c in channels)
+  return dict(totalSeen=len(prices),channels=[dict(c) for c in channels],status='Connected' if good and good==len(channels) else 'Partial' if good else 'Waiting',connected=good,subscribed=sum(c['requested'] for c in channels),seen=sum(c['seen'] for c in channels),mapped=len(tracked),ticks={s:prices[s] for s in (symbols or prices) if s in prices})
 def flows():
  f=cache/'flows.json'
  rows=json.loads(f.read_bytes()) if f.exists() else {}
@@ -89,6 +127,3 @@ def flows():
     save('flows.json',rows)
   except Exception:pass
  return rows
-if __name__=='__main__':
- stream(True)
- print(flows())

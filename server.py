@@ -1,4 +1,5 @@
 from market import *
+import automation
 from stream import stream,ticks,flows
 from greeks import estimate
 from reports import report,replay
@@ -49,6 +50,15 @@ def research(s,kind):
  data=angel.call('get_candle_data',exchange='NSE',symboltoken=token,interval='FIVE_MINUTE',fromdate=str(today-dt.timedelta(days=7))+' 09:15',todate=now().strftime('%Y-%m-%d %H:%M'))['data']
  return [[x[0][:16].replace('T',' '),*x[1:6]] for x in data if x[0][:10]==data[-1][0][:10] and '09:15'<=x[0][11:16]<'15:30']
 class Handler(BaseHTTPRequestHandler):
+ def do_POST(self):
+  host=self.headers.get('Host')
+  if self.path!='/rules' or host not in ('127.0.0.1:8765','localhost:8765') or self.headers.get('Origin')!='http://'+host or self.headers.get('Content-Type')!='application/json':return self.send_error(403)
+  try:
+   n=int(self.headers['Content-Length'])
+   if not 0<n<4096:raise ValueError()
+   data=automation.api(json.loads(self.rfile.read(n)))
+  except (ValueError,KeyError,TypeError,AttributeError,OverflowError):return self.send_error(400)
+  self.send_response(200);self.send_header('Content-Type','application/json');self.end_headers();self.wfile.write(data)
  def do_GET(self):
   if self.headers.get('Host') not in ('127.0.0.1:8765','localhost:8765') or self.headers.get('Sec-Fetch-Site')=='cross-site':return self.send_error(403)
   u=urlsplit(self.path);name=u.path
@@ -59,6 +69,7 @@ class Handler(BaseHTTPRequestHandler):
    elif name in ('/actions','/indices','/intraday'):data=json.dumps(research(s,name[1:])).encode()
    elif name=='/report':data=json.dumps(report(s)).encode()
    elif name=='/replay':data=json.dumps(replay(s)).encode()
+   elif name=='/rules':data=automation.api()
    elif name=='/ticks':data=json.dumps(ticks([v for v in s.split(',') if re.fullmatch('[A-Z0-9&-]{1,25}',v)])).encode()
    elif name=='/flows':data=json.dumps(flows()).encode()
    elif name=='/history':data=json.dumps(history(s)).encode()
@@ -66,7 +77,7 @@ class Handler(BaseHTTPRequestHandler):
    elif name=='/quotes':
     d=json.loads(path.read_bytes())
     data=json.dumps({a[0]:[a[1],a[10]] for a in d['rows'] if a[11]=='Angel One'}).encode()
-   elif name in ('/','/index.html','/app.js','/pro.js','/quotes.js'):
+   elif name in ('/','/bots.js','/index.html','/app.js','/pro.js','/quotes.js'):
     f=root/('index.html' if name=='/' else name[1:])
     data=f.read_bytes();mime='text/html' if f.suffix=='.html' else 'text/javascript'
    else:return self.send_error(404)
@@ -76,6 +87,7 @@ class Handler(BaseHTTPRequestHandler):
   self.send_response(200);self.send_header('Content-Type',mime+'; charset=utf-8');self.send_header('Cache-Control','no-store');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
 if __name__=='__main__':
  srv=ThreadingHTTPServer(('127.0.0.1',8765),Handler)
+ threading.Thread(target=automation.run,daemon=True).start()
  threading.Thread(target=stream,daemon=True).start()
  threading.Thread(target=refresh,daemon=True).start()
  if '--open' in sys.argv:webbrowser.open('http://127.0.0.1:8765/')
