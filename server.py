@@ -1,5 +1,5 @@
 from market import *
-import automation
+import automation,research as datasets,alerts_tg
 from stream import stream,ticks,flows
 from greeks import estimate
 from reports import report,replay
@@ -69,6 +69,9 @@ class Handler(BaseHTTPRequestHandler):
    elif name in ('/actions','/indices','/intraday'):data=json.dumps(research(s,name[1:])).encode()
    elif name=='/report':data=json.dumps(report(s)).encode()
    elif name=='/replay':data=json.dumps(replay(s)).encode()
+   elif name=='/research':data=json.dumps(datasets.report_data(s)).encode()
+   elif name=='/expired':data=json.dumps(datasets.expired(s,q['expiry'][0],int(q['days'][0]))).encode()
+   elif name=='/telegram':data=json.dumps(dict(paired=alerts_tg.location.exists(),status=alerts_tg.status)).encode()
    elif name=='/rules':data=automation.api()
    elif name=='/ticks':data=json.dumps(ticks([v for v in s.split(',') if re.fullmatch('[A-Z0-9&-]{1,25}',v)])).encode()
    elif name=='/flows':data=json.dumps(flows()).encode()
@@ -77,7 +80,7 @@ class Handler(BaseHTTPRequestHandler):
    elif name=='/quotes':
     d=json.loads(path.read_bytes())
     data=json.dumps({a[0]:[a[1],a[10]] for a in d['rows'] if a[11]=='Angel One'}).encode()
-   elif name in ('/','/bots.js','/index.html','/app.js','/pro.js','/quotes.js'):
+   elif name in ('/','/bots.js','/research.js','/index.html','/app.js','/pro.js','/quotes.js'):
     f=root/('index.html' if name=='/' else name[1:])
     data=f.read_bytes();mime='text/html' if f.suffix=='.html' else 'text/javascript'
    else:return self.send_error(404)
@@ -87,8 +90,10 @@ class Handler(BaseHTTPRequestHandler):
   self.send_response(200);self.send_header('Content-Type',mime+'; charset=utf-8');self.send_header('Cache-Control','no-store');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
 if __name__=='__main__':
  srv=ThreadingHTTPServer(('127.0.0.1',8765),Handler)
+ threading.Thread(target=alerts_tg.notify,daemon=True).start()
  threading.Thread(target=automation.run,daemon=True).start()
  threading.Thread(target=stream,daemon=True).start()
  threading.Thread(target=refresh,daemon=True).start()
  if '--open' in sys.argv:webbrowser.open('http://127.0.0.1:8765/')
  srv.serve_forever()
+

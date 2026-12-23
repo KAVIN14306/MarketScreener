@@ -1,1 +1,3 @@
 websocket-client==1.9.2
+requests>=2.32
+pywin32; sys_platform == 'win32'

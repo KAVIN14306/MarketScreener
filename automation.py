@@ -89,6 +89,12 @@ def run():
    if changed:
     rebuild();persist()
     if before!=book['events'][:1]:
+     import alerts_tg
+     recent=[]
+     for event in book['events']:
+      if before and event['id']==before[0]['id']:break
+      recent.append(event)
+     alerts_tg.enqueue(reversed(recent))
      try:
       import winsound
       winsound.MessageBeep()

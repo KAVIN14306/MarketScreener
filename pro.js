@@ -1,5 +1,5 @@
 let scanRun=0,ranked=[]
-pages.push('NSE universe','Option chain','Paper & journal','Compare','Calculators','NSE indices','FII / DII','Exchange news','Bots & alerts')
+pages.push('NSE universe','Option chain','Paper & journal','Compare','Calculators','NSE indices','FII / DII','Exchange news','Bots & alerts','Fundamentals','Surveillance','Expired options')
 pages[0]='Index pulse';pages[1]='Daily scans · 50';pages[2]='Sector map · 50';pages[3]='Saved · 50';pages[4]='Strategy lab'
 let universe=[],marketInfo={},start=0,order=2,direction=-1,mode=2,tiles=false,filtered=[],picked=[],paper=JSON.parse(localStorage.paper||'[]'),alerts=JSON.parse(localStorage.alerts||'{}'),request=0
 const money=n=>n==null?'—':fmt(+n),num=n=>Number(n).toLocaleString('en-IN'),field=(id,label,v='')=>'<label>'+label+' <input style="width:110px" type=number step=any id="'+id+'" value="'+v+'"></label>',val=id=>Number($(id).value)
@@ -7,8 +7,11 @@ const scans=[['All EQ',()=>true],['★ Watchlist',r=>watch.includes(r[0])],['Tra
 const labels=['Symbol','LTP ₹','Change %','Open','High','Low','Volume','52W high','52W low','30D %','Feed IST','Source']
 function desk(i){scanRun++;
  $('body').oninput=null;page=i;request++;$('cards').style.display='none';$('foot').hidden=true;$('title').textContent=pages[i];$('stamp').textContent='';$('q').value='';$('q').oninput=()=>{if(page!==5){let v=$('q').value;desk(5);$('q').value=v}start=0;grid()}
- $('nav').innerHTML=[5,13,11,6,12,10,0,1,2,4,7,8,9].map(j=>btn(pages[j],'go('+j+')',i===j)).join('')
+ $('nav').innerHTML=[5,14,15,16,13,11,6,12,10,0,1,2,4,7,8,9].map(j=>btn(pages[j],'go('+j+')',i===j)).join('')
  $('body').innerHTML=''
+ if(i===14)return fundamentals()
+ if(i===15)return surveillance('Ban')
+ if(i===16)return archiveView()
  if(i===13)return botView()
  if(i===12)return reportsView()
  if(i===11)return flowView()

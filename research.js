@@ -1,0 +1,80 @@
+const safeText=v=>String(v??'—').replaceAll('&','&amp;').replaceAll('<','&lt;')
+function dataTable(head,rows){
+ return '<div class="scroll market"><table><thead><tr>'+head.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(v=>'<td>'+safeText(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'
+}
+async function telegramStatus(){
+ const el=$('tg')
+ try{
+ const t=await api('/telegram')
+ el.innerHTML='<b>Telegram alerts</b> · '+(t.paired?safeText(t.status):'Not paired. Run Telegram-Setup.cmd in the Orbit folder with a dedicated BotFather token. Press Start in your private chat and verify the recipient.')+' '+btn('Check status','telegramStatus()')
+ }catch{el.textContent='Telegram status unavailable'}
+}
+async function fundamentals(){
+ $('body').innerHTML='<section><div class=row><h2>NSE valuations</h2><input id=peSymbol placeholder="Filter symbol">'+field('maxPE','Max P/E')+field('minYield','Min earnings yield %')+'<select id=screen><option>All symbols</option><option>Positive P/E</option><option>P/E under 15</option><option>Below adjusted P/E</option><option>Missing P/E</option></select></div><p id=asof></p><div id=peRows>Fetching NSE valuations…</div></section>'
+ const el=$('peRows')
+ try{
+ let {data}=await api('/research?s=PE')
+ if(!el.isConnected)return
+ function filter(){
+ let max=val('maxPE'),min=val('minYield'),mode=$('screen').selectedIndex
+ let rows=data.rows.filter(([s,p,a])=>s.includes($('peSymbol').value.trim().toUpperCase())&&(!max||p&&p<=max)&&(!min||p&&100/p>=min)&&[true,p,p&&p<15,p&&a&&p<a,!p][mode]).sort((x,y)=>(x[1]||Infinity)-(y[1]||Infinity))
+ $('asof').textContent=data.date+' · '+rows.length+' of '+data.rows.length+' entries · earnings yield = 100 ÷ P/E. Non-positive or unavailable multiples are blank.'
+ el.innerHTML=dataTable(['Company symbol','P/E','Adjusted P/E','Earnings yield %'],rows.map(([s,p,a])=>[s,money(p),money(a),p?money(100/p):'—']))
+ }
+ for(let id of ['peSymbol','maxPE','minYield','screen'])$(id).oninput=filter
+ filter()
+ }catch{el.textContent='NSE valuation file unavailable.'}
+}
+async function surveillance(k){
+ $('body').innerHTML='<section><div class=row>'+['Ban','ASM','GSM'].map(v=>btn(v==='Ban'?'F&O ban':v,"surveillance('"+v+"')",k===v)).join(' ')+'<input id=regQuery placeholder="Filter securities"></div><div id=regs>Checking NSE report…</div></section>'
+ let el=$('regs')
+ try{
+ let {data,ts}=await api('/research?s='+k)
+ if(!el.isConnected)return
+ let rows=k==='Ban'?data.symbols.map(s=>[s,data.date]):data
+ function draw(){
+ let query=$('regQuery').value.trim().toUpperCase(),matches=rows.filter(r=>r.join(' ').toUpperCase().includes(query))
+ el.innerHTML='<p>'+matches.length+' of '+rows.length+' records · fetched '+ist(ts*1000)+' IST · check the exchange date before use</p>'+dataTable(k==='Ban'?['Symbol','Ban trade date']:['Symbol','Company','Code','Measure','Exchange date'],matches)
+ }
+ $('regQuery').oninput=draw;draw()
+ }catch{el.textContent='Report unavailable. No ban or surveillance status can be inferred.'}
+}
+let archive=[]
+function archiveView(){
+ $('body').innerHTML='<section><h2>Expired option backtest</h2><div class=row><input aria-label="Underlying symbol" id=under value=NIFTY><label>Expiry <input id=expiryDay type=date min=2024-07-08 value=2026-12-15></label>'+field('days','Calendar days (2–15)',7)+btn('Load series','loadSeries()',true)+'</div><p>Daily NSE derivatives files · choose an actual expired contract date. Only traded contracts with at least two available sessions appear.</p><div id=archive></div></section>'
+ loadSeries()
+}
+async function loadSeries(){
+ const target=$('archive'),symbol=$('under').value.toUpperCase().trim(),expiry=$('expiryDay').value,days=val('days'),ticket=++request
+ if(!Number.isInteger(days)||days<2||days>15||!expiry||!symbol){target.textContent='Check symbol, expiry and days.';return}
+ target.textContent='Reading daily NSE archives…'
+ try{
+ let d=await api('/expired?s='+encodeURIComponent(symbol)+'&expiry='+expiry+'&days='+days)
+ if(ticket!==request)return
+ archive=d
+ if(!d.length){target.textContent='No traded series for this symbol and expiry. Check the date.';return}
+ let spot=d[0][2].at(-1)[4]
+ let nearest=d.reduce((i,c,j)=>Math.abs(c[0]-spot)<Math.abs(d[i][0]-spot)?j:i,0)
+ target.innerHTML='<h2>'+safeText(symbol)+' · '+expiry+' · '+d.length+' contracts</h2><div class=row><select id=pick>'+d.map(([k,t],j)=>'<option value="'+j+'" '+(j===nearest?'selected':'')+'>'+k+' '+t+'</option>').join('')+'</select><select id=side><option>Long</option><option>Short</option></select>'+field('lots','Lots',1)+field('fees','Total costs ₹',0)+'</div><p id=dates></p><div id=bt></div>'
+ $('pick').onchange=chooseSeries
+ for(let id of ['side','lots','fees'])$(id).oninput=simulate
+ chooseSeries()
+ }catch{if(ticket===request)target.textContent='Unable to load the archive. Verify expiry, symbol and connection.'}
+}
+function chooseSeries(){
+ let bars=archive[val('pick')][2]
+ $('dates').innerHTML=['Entry open','Exit close / expiry'].map((label,j)=>label+' <select id="date'+j+'">'+bars.map(([d],i)=>'<option value="'+i+'" '+(i===(j?bars.length-1:0)?'selected':'')+'>'+d+'</option>').join('')+'</select> ').join('')
+ $('date0').onchange=$('date1').onchange=simulate
+ simulate()
+}
+function simulate(){
+ let [strike,type,bars]=archive[val('pick')],a=val('date0'),b=val('date1'),n=val('lots'),fee=val('fees'),side=$('side').selectedIndex?-1:1,entry=bars[a][1],units=bars[a][5]*n
+ if(b<a||!Number.isSafeInteger(n)||n<=0||fee<0||entry<=0||!units||bars.slice(a,b+1).some(r=>r[5]!==bars[a][5])){$('bt').textContent='Check dates, positive integer lots, opening price, costs and unchanged lot size.';return}
+ let path=bars.slice(a,b+1).map((r,j)=>{
+ let expiry=a+j===bars.length-1
+ let exit=expiry?Math.max(0,(r[3]-strike)*(type==='CE'?1:-1)):r[2]
+ return [r[0],money(r[1]),money(r[2]),expiry?money(r[3]):'—',num(r[6]),money(exit),side*(exit-entry)*units-fee]
+ })
+ let pnl=path.at(-1)[6]
+ $('bt').innerHTML='<section class=hero><small>Simulated net P&L · '+units+' units</small><br><strong>₹'+money(pnl)+'</strong><p>Entry at reported open. Exit at close or intrinsic value using final underlying settlement. Includes entered costs only. No margin or delivery modelling.</p></section>'+dataTable(['Traded date','Open','Close','Final settlement','Volume','Exit value','Net P&L ₹'],path.map(r=>[...r.slice(0,6),money(r[6])]))
+}

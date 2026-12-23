@@ -9,7 +9,8 @@ async function submitRule(data){
 }
 function botView(){
  $('body').innerHTML='<section class=hero><div class=row><div><h2>Automation desk</h2>Local paper strategies and price alerts</div><b id=health class=push></b></div><p>Runs while Orbit server is on, even with the tab closed. Only fresh Angel One packets during regular market hours count. Use Angel One symbols only. Alerts sound on Windows and appear in the event log.</p></section><div class=pair><section><h2>New rule</h2><div class=row><input id=ticker list=symbols value=RELIANCE aria-label=Symbol><datalist id=symbols>'+universe.filter(r=>r[11]==='Angel One').map(r=>'<option value="'+r[0]+'">').join('')+'</datalist><select id=kind onchange="botFields()">'+['Above','Below','Rise %','Fall %','Breakout','Pullback','EMA cross'].map(k=>'<option>'+k+'</option>').join('')+'</select></div><div id=params></div><p id=feedback></p>'+btn('Enable rule','createRule()',true)+'</section><section><h2>Running rules</h2><div id=rules></div></section></div><section><h2>Event log · IST</h2><div id=events class=scroll></div></section>'
- botFields();displayBook();checkBook()
+ $('body').insertAdjacentHTML('afterbegin','<section id=tg>Checking Telegram…</section>')
+ telegramStatus();botFields();displayBook();checkBook()
 }
 function botFields(){
  let k=$('kind').value,bot=['Breakout','Pullback','EMA cross'].includes(k)

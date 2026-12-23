@@ -22,10 +22,20 @@ Greeks use a European Black-Scholes model with a fixed 6% annual rate, zero divi
 
 ## Coverage gaps
 
-Full Phoenix feature parity has not been reached. Regulatory lists, fundamental screens, complete expired-contract archives, live order execution and remote push delivery remain outside this build. No real order routes are exposed.
+Full Phoenix feature parity has not been reached. Fundamentals cover valuation only. Expired options use daily data. Live order execution remains outside this build. No real order routes are exposed.
 
 ## Bots & alerts
 
-The local server must stay running. Browser tabs can close. No rules are enabled by default. Choose a mapped symbol and enable a rule explicitly. Alerts fire once and can be rearmed. Price conditions evaluate the first qualifying fresh tick. Percent alerts use the snapshot at creation. The server plays a Windows system sound and stores the last 500 events under cache. No external messages are sent.
+The local server must stay running. Browser tabs can close. No rules are enabled by default. Choose a mapped symbol and enable a rule explicitly. Alerts fire once and can be rearmed. Price conditions evaluate the first qualifying fresh tick. Percent alerts use the snapshot at creation. The server plays a Windows system sound and stores the last 500 events under cache. External delivery is off until you pair Telegram.
 
 Paper bots simulate long positions with independent per-rule risk limits and no capital reservation. Breakout and pullback use price crossings. The EMA rule samples the first tick seen each minute and requires 21 samples. Signals use regular-session broker timestamps with a 60-second freshness bound. Exit thresholds are checked on each observed tick. A pause, connection gap, holiday or missing tick can leave a virtual position open. The 15:20 exit requires a tick before 15:30. Manual paper holdings are separate. Rules, simulated fills and event history are local. Run python -m unittest test_automation for synthetic checks.
+
+## Research
+
+Fundamentals reads the dated NSE P/E file. Earnings yield is a reciprocal of positive symbol P/E. Surveillance shows original ASM and GSM records and dated F&O bans. Reports are cached for an hour. Check report dates as cached data can remain after network errors. Multiple rows can refer to one symbol.
+
+Expired options uses daily NSE FO archives from July 2024 onward, up to 15 calendar days ending on an expiry. Only contracts with volume on expiry and at least one earlier traded session appear. This selection uses future liquidity and is unsuitable for evaluating a strategy across an unbiased historical universe. Entry is at open, exit at close or expiry intrinsic value. The result ignores slippage, margin and delivery obligations. Costs are user supplied.
+
+## Telegram
+
+Use Telegram-Setup.cmd with a dedicated BotFather bot. Paste the token only in the hidden local prompt, press Start in the opened Telegram chat, then verify your private recipient. The token and chat ID are protected by Windows DPAPI in %LOCALAPPDATA%/Orbit/telegram.dpapi. Pairing forwards new server rule events including symbol, level, time and simulated P&L. Stop delivery by removing the pairing file. Delivery failures are reported in Bots & alerts. No automatic retries. Tests mock the Telegram service.
