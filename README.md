@@ -12,6 +12,14 @@ Select a row to load up to five three-month chunks of daily NSE history, five-mi
 
 The option chain requests up to 50 contracts nearest spot for a selected index and expiry. PCR covers displayed strikes only. Simulations omit spreads, taxes and slippage. No automatic orders. The paper account starts with one million virtual rupees. Alerts display only in the open NSE universe view.
 
+## Streaming and research
+
+Install websocket-client from requirements.txt. Orbit uses the existing local Angel One package for an authenticated Smart Stream connection. Visible rows, alert symbols and watchlist entries share a 200-symbol limit. The newest active tab controls subscriptions. LTP and change in the table can update from packets less than 60 seconds old. Other fields, breadth, filters and the rest of the universe use paced snapshots. Trading-session performance remains unverified.
+
+FII/DII shows provisional cash totals from NSE and stores dates fetched locally. Exchange news provides searchable announcements, events, IPO records and pre-open data when available. These reports are requested when opened.
+
+Greeks use a European Black-Scholes model with a fixed 6% annual rate, zero dividend yield and expiry at 15:30 IST. IV is solved from the premium and underlying spot at the quoted time. These may be asynchronous. Estimates outside the solver range are omitted. Expiry P&L uses one lot per leg. Option replay uses up to seven calendar days of 5-minute candles for a listed contract, with simulated fills at close.
+
 ## Coverage gaps
 
-Full Phoenix feature parity has not been reached. Missing feeds include institutional flows, fundamentals, news, IPO and regulatory lists, expired contract history and reliable Greeks. Options replay, historical options backtesting, background notifications and automated bots are outstanding. No tick stream or live-session validation. Scans and calculations are independent approximations.
+Full Phoenix feature parity has not been reached. Regulatory lists, fundamental screens, complete expired-contract archives, automated strategies and background notifications remain outstanding. No real order routes are exposed.

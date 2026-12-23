@@ -1,4 +1,7 @@
 from market import *
+from stream import stream,ticks,flows
+from greeks import estimate
+from reports import report,replay
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from urllib.parse import urlsplit,parse_qs
 import webbrowser
@@ -36,7 +39,7 @@ def options(s,expiry):
  ids=sorted(chain,key=lambda k:abs(chain[k][0]-spot))[:50]
  time.sleep(1.2)
  rows=[chain[x['symbolToken']]+[x['ltp'],x['opnInterest'],x['exchFeedTime']] for x in quotes(ids,'NFO')]
- return dict(spot=spot,expiry=expiry,dates=dates,rows=sorted(rows))
+ return dict(tokens=[next(k for k in ids if chain[k]==v[:3]) for v in sorted(rows)],spot=spot,expiry=expiry,dates=dates,rows=[v+[estimate(spot,expiry,v)] for v in sorted(rows)])
 def research(s,kind):
  if kind=='indices':return bhav.call('get_index_snapshot',date='today',filter='')['indices']
  if not re.fullmatch('[A-Z0-9&-]{1,25}',s):raise ValueError()
@@ -54,6 +57,10 @@ class Handler(BaseHTTPRequestHandler):
   try:
    if name=='/market':data=path.read_bytes()
    elif name in ('/actions','/indices','/intraday'):data=json.dumps(research(s,name[1:])).encode()
+   elif name=='/report':data=json.dumps(report(s)).encode()
+   elif name=='/replay':data=json.dumps(replay(s)).encode()
+   elif name=='/ticks':data=json.dumps(ticks([v for v in s.split(',') if re.fullmatch('[A-Z0-9&-]{1,25}',v)])).encode()
+   elif name=='/flows':data=json.dumps(flows()).encode()
    elif name=='/history':data=json.dumps(history(s)).encode()
    elif name=='/options':data=json.dumps(options(s,q.get('expiry',[''])[0])).encode()
    elif name=='/quotes':
@@ -69,6 +76,7 @@ class Handler(BaseHTTPRequestHandler):
   self.send_response(200);self.send_header('Content-Type',mime+'; charset=utf-8');self.send_header('Cache-Control','no-store');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
 if __name__=='__main__':
  srv=ThreadingHTTPServer(('127.0.0.1',8765),Handler)
+ threading.Thread(target=stream,daemon=True).start()
  threading.Thread(target=refresh,daemon=True).start()
  if '--open' in sys.argv:webbrowser.open('http://127.0.0.1:8765/')
  srv.serve_forever()
