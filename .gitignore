@@ -1,0 +1,8 @@
+# Downloaded third-party source and local tooling
+/rea/
+.env
+.env.*
+!.env.example
+node_modules/
+__pycache__/
+*.pyc
