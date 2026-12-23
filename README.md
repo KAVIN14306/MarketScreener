@@ -22,7 +22,7 @@ Greeks use a European Black-Scholes model with a fixed 6% annual rate, zero divi
 
 ## Coverage gaps
 
-Full Phoenix feature parity has not been reached. Fundamentals cover valuation only. Expired options use daily data. Live order execution remains outside this build. No real order routes are exposed.
+Full Phoenix feature parity has not been reached. Annual coverage depends on published INR statements. Expired options use daily data. Live order execution remains outside this build. No real order routes are exposed.
 
 ## Bots & alerts
 
@@ -32,10 +32,14 @@ Paper bots simulate long positions with independent per-rule risk limits and no 
 
 ## Research
 
-Fundamentals reads the dated NSE P/E file. Earnings yield is a reciprocal of positive symbol P/E. Surveillance shows original ASM and GSM records and dated F&O bans. Reports are cached for an hour. Check report dates as cached data can remain after network errors. Multiple rows can refer to one symbol.
+Fundamentals joins the dated NSE P/E file to Yahoo Finance annual INR statements by ticker. The server loads the list progressively, prioritizes exact symbol searches and reuses local files for 24 hours. Keep the server running for initial coverage. An unavailable value fails its active filter. Earnings yield is a reciprocal of positive symbol P/E. Surveillance shows original ASM and GSM records and dated F&O bans. Reports are cached for an hour. Check report dates as cached data can remain after network errors. Multiple rows can refer to one symbol.
 
 Expired options uses daily NSE FO archives from July 2024 onward, up to 15 calendar days ending on an expiry. Only contracts with volume on expiry and at least one earlier traded session appear. This selection uses future liquidity and is unsuitable for evaluating a strategy across an unbiased historical universe. Entry is at open, exit at close or expiry intrinsic value. The result ignores slippage, margin and delivery obligations. Costs are user supplied.
 
 ## Telegram
 
 Use Telegram-Setup.cmd with a dedicated BotFather bot. Paste the token only in the hidden local prompt, press Start in the opened Telegram chat, then verify your private recipient. The token and chat ID are protected by Windows DPAPI in %LOCALAPPDATA%/Orbit/telegram.dpapi. Pairing forwards new server rule events including symbol, level, time and simulated P&L. Stop delivery by removing the pairing file. Delivery failures are reported in Bots & alerts. No automatic retries. Tests mock the Telegram service.
+
+## Annual screening
+
+ROE uses net income over average shareholders' equity. ROCE uses EBIT over average total assets less current liabilities. Both require positive opening and closing denominators. Debt to equity is total debt over closing equity. Growth compares operating revenue or net income to a positive prior value, with fiscal year ends 350 to 380 days apart. A negative current profit is allowed. Raw values determine matches. Click a row for the inputs in INR crore. Financial institutions can have missing or non-comparable metrics. CSV includes all matches at export time. The available statement set can grow while a scan is open.

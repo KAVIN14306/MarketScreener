@@ -10,20 +10,66 @@ async function telegramStatus(){
  }catch{el.textContent='Telegram status unavailable'}
 }
 async function fundamentals(){
- $('body').innerHTML='<section><div class=row><h2>NSE valuations</h2><input id=peSymbol placeholder="Filter symbol">'+field('maxPE','Max P/E')+field('minYield','Min earnings yield %')+'<select id=screen><option>All symbols</option><option>Positive P/E</option><option>P/E under 15</option><option>Below adjusted P/E</option><option>Missing P/E</option></select></div><p id=asof></p><div id=peRows>Fetching NSE valuations…</div></section>'
+ const cols=['Symbol','P/E','Adj. P/E','Yield %','FY ended','ROE %','ROCE %','Debt / equity','Revenue YoY %','Profit YoY %']
+ const inputs=[['roe','Min ROE %'],['roce','Min ROCE %'],['debt','Max debt / equity'],['revenue','Min revenue growth %'],['profit','Min profit growth %']]
+ $('body').innerHTML='<section class=hero><div class=row><strong>Company fundamentals</strong><span class=push id=coverage>Loading financials…</span></div><p id=source></p></section><section><div class=row><input id=peSymbol placeholder="Filter symbol" aria-label="Filter symbol"><select id=screen><option>All symbols</option><option>Positive P/E</option><option>P/E under 15</option><option>Below adjusted P/E</option><option>Missing P/E</option></select>'+field('maxPE','Max P/E')+field('minYield','Min earnings yield %')+'</div><div class=row style="margin:18px 0">'+inputs.map(([id,l])=>field(id,l)).join('')+'</div><div class=row><label><input type=checkbox id=complete> All five metrics available</label><button id=clearAll>Clear filters</button><button id=exportAnnual>Export CSV</button><b class=push id=matches></b></div><div class=row style="margin-top:12px"><small id=range></small><button class=push id=prevAnnual>Previous</button><button id=nextAnnual>Next</button></div><details style="margin:16px 0"><summary style="cursor:pointer">How these figures are calculated</summary><p>ROE = net income / average shareholders’ equity. ROCE = EBIT / average (total assets − current liabilities). Debt / equity = fiscal year-end total debt / shareholders’ equity.</p><p>Growth compares operating revenue and net income against the prior fiscal year. Non-positive bases, unmatched periods and missing figures show — and fail active filters. Returns require positive opening and closing capital. Bank ROCE may be unavailable.</p><p>Ratios use unrounded values. Select a company to inspect the annual inputs. Annual data and P/E have separate dates.</p></details><div id=peRows>Fetching results…</div></section>'
  const el=$('peRows')
- try{
- let {data}=await api('/research?s=PE')
- if(!el.isConnected)return
- function filter(){
- let max=val('maxPE'),min=val('minYield'),mode=$('screen').selectedIndex
- let rows=data.rows.filter(([s,p,a])=>s.includes($('peSymbol').value.trim().toUpperCase())&&(!max||p&&p<=max)&&(!min||p&&100/p>=min)&&[true,p,p&&p<15,p&&a&&p<a,!p][mode]).sort((x,y)=>(x[1]||Infinity)-(y[1]||Infinity))
- $('asof').textContent=data.date+' · '+rows.length+' of '+data.rows.length+' entries · earnings yield = 100 ÷ P/E. Non-positive or unavailable multiples are blank.'
- el.innerHTML=dataTable(['Company symbol','P/E','Adjusted P/E','Earnings yield %'],rows.map(([s,p,a])=>[s,money(p),money(a),p?money(100/p):'—']))
+ let data,stats,sort=5,dir=-1,rows=[],timer,lookup=0,offset=0
+ const query=()=>$('peSymbol').value.toUpperCase().trim()
+ function draw(){
+  if(!el.isConnected||!stats)return
+  let search=query(),mode=$('screen').selectedIndex
+  let tests=[['maxPE',1,-1],['minYield',3,1],...inputs.map(([id],i)=>[id,i+5,i===2?-1:1])].filter(([id])=>$(id).value!=='').map(([id,i,d])=>[i,d,val(id)])
+  let loaded=Object.keys(stats.rows).length
+  $('coverage').textContent=loaded+' annual records · '+stats.processed+' / '+stats.total+' checked'
+  $('source').textContent='NSE P/E · '+data.date+'   |   Yahoo Finance annual statements · '+stats.status
+  rows=[]
+  for(let [s,p,a] of data.rows){
+   if(!s.includes(search)||![true,p,p&&p<15,p&&a&&p<a,!p][mode])continue
+   let row=[s,p,a,p?100/p:null,...(stats.rows[s]||Array(6).fill(null))]
+   if($('complete').checked&&row.slice(5).includes(null))continue
+   if(tests.every(([i,d,v])=>row[i]!=null&&d*(row[i]-v)>=0))rows.push(row)
+  }
+  rows.sort((a,b)=>a[sort]==null?b[sort]==null?0:1:b[sort]==null?-1:dir*(typeof a[sort]==='string'?a[sort].localeCompare(b[sort]):a[sort]-b[sort]))
+  $('matches').textContent=rows.length+' matches · '+rows.filter(r=>r[4]).length+' with statements'
+  if(offset>=rows.length)offset=0
+  $('range').textContent=rows.length?(offset+1)+' – '+Math.min(rows.length,offset+100)+' of '+rows.length:'No rows'
+  $('prevAnnual').disabled=offset===0
+  $('nextAnnual').disabled=offset+100>=rows.length
+  let y=el.firstChild?.scrollTop||0,x=el.firstChild?.scrollLeft||0
+  el.innerHTML='<div class="market scroll"><table><thead><tr>'+cols.map((h,i)=>'<th data-i="'+i+'">'+h+(i===sort?dir===1?' ↑':' ↓':'')+'</th>').join('')+'</tr></thead><tbody>'+rows.slice(offset,offset+100).map((r,i)=>'<tr data data-row="'+(offset+i)+'">'+r.map((v,j)=>'<td>'+(j===0?'<b>'+safeText(v)+'</b>':j===4?safeText(v):v==null?'—':j===7?v.toFixed(3):money(v))+'</td>').join('')+'</tr>').join('')+'</tbody></table>'+(!rows.length?'No matches in the data loaded so far.':'')+'</div>'
+  el.firstChild.scrollTop=y;el.firstChild.scrollLeft=x
  }
- for(let id of ['peSymbol','maxPE','minYield','screen'])$(id).oninput=filter
- filter()
- }catch{el.textContent='NSE valuation file unavailable.'}
+ async function refresh(s=''){
+  let ticket=++lookup
+  try{
+   if(!data)data=(await api('/research?s=PE')).data
+   let next=await api('/annual?s='+encodeURIComponent(s))
+   if(!el.isConnected||ticket!==lookup)return
+   stats=next;draw()
+  }catch{if(el.isConnected)$('coverage').textContent='Refresh failed · retrying'}
+ }
+ el.onclick=async e=>{
+  let h=e.target.closest('th'),r=e.target.closest('tr[data-row]')
+  if(h){let i=+h.dataset.i;dir=i===sort?-dir:-1;sort=i;offset=0;draw();return}
+  if(!r)return
+  let symbol=rows[+r.dataset.row][0],box=$('detail')
+  box.innerHTML='<div class=row><h2>'+safeText(symbol)+' · Annual inputs</h2><button class=push onclick="this.closest(&quot;dialog&quot;).close()">Close</button></div><div id=values>Checking statements…</div>'
+  box.showModal()
+  let target=$('values')
+  try{
+   let d=(await api('/annual?s='+encodeURIComponent(symbol))).detail
+   target.innerHTML=d?'<p>Yahoo Finance · ₹ crore</p>'+dataTable(['Statement item',d.prev||'Prior FY',d.date],['OperatingRevenue','NetIncome','StockholdersEquity','EBIT','TotalAssets','CurrentLiabilities','TotalDebt'].map(k=>[k.replace(/([a-z])([A-Z])/g,'$1 $2'),...[d.previous,d.current].map(y=>y[k]==null?'—':money(y[k]/1e7))])):'Annual data pending or missing. Reopen to check after the next update.'
+  }catch{target.textContent='No statement response.'}
+ }
+ $('prevAnnual').onclick=()=>{offset-=100;draw();el.firstChild.scrollTop=0}
+ $('nextAnnual').onclick=()=>{offset+=100;draw();el.firstChild.scrollTop=0}
+ let controls=['peSymbol','screen','maxPE','minYield','complete',...inputs.map(a=>a[0])]
+ for(let id of controls)$(id).oninput=()=>{offset=0;draw();if(id==='peSymbol'){clearTimeout(timer);timer=setTimeout(()=>{if(el.isConnected)refresh(query())},400)}}
+ $('clearAll').onclick=()=>{for(let id of controls)$(id).value='';$('screen').selectedIndex=0;$('complete').checked=false;sort=5;dir=-1;offset=0;draw()}
+ $('exportAnnual').onclick=()=>{let a=document.createElement('a');a.download='orbit-fundamentals.csv';a.href=URL.createObjectURL(new Blob([ [cols,...rows].map(r=>r.join(',')).join('\n') ]));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+ await refresh()
+ let poll=setInterval(()=>{if(!el.isConnected)clearInterval(poll);else if(!document.hidden)refresh(query())},15000)
 }
 async function surveillance(k){
  $('body').innerHTML='<section><div class=row>'+['Ban','ASM','GSM'].map(v=>btn(v==='Ban'?'F&O ban':v,"surveillance('"+v+"')",k===v)).join(' ')+'<input id=regQuery placeholder="Filter securities"></div><div id=regs>Checking NSE report…</div></section>'

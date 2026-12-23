@@ -1,4 +1,5 @@
 from market import *
+import annual
 import automation,research as datasets,alerts_tg
 from stream import stream,ticks,flows
 from greeks import estimate
@@ -69,6 +70,7 @@ class Handler(BaseHTTPRequestHandler):
    elif name in ('/actions','/indices','/intraday'):data=json.dumps(research(s,name[1:])).encode()
    elif name=='/report':data=json.dumps(report(s)).encode()
    elif name=='/replay':data=json.dumps(replay(s)).encode()
+   elif name=='/annual':data=annual.snapshot(s)
    elif name=='/research':data=json.dumps(datasets.report_data(s)).encode()
    elif name=='/expired':data=json.dumps(datasets.expired(s,q['expiry'][0],int(q['days'][0]))).encode()
    elif name=='/telegram':data=json.dumps(dict(paired=alerts_tg.location.exists(),status=alerts_tg.status)).encode()
@@ -90,6 +92,7 @@ class Handler(BaseHTTPRequestHandler):
   self.send_response(200);self.send_header('Content-Type',mime+'; charset=utf-8');self.send_header('Cache-Control','no-store');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
 if __name__=='__main__':
  srv=ThreadingHTTPServer(('127.0.0.1',8765),Handler)
+ threading.Thread(target=annual.update,daemon=True).start()
  threading.Thread(target=alerts_tg.notify,daemon=True).start()
  threading.Thread(target=automation.run,daemon=True).start()
  threading.Thread(target=stream,daemon=True).start()
