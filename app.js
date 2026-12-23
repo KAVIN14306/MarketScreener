@@ -1,13 +1,14 @@
 const $=s=>document.getElementById(s),avg=a=>a.reduce((n,v)=>n+v,0)/a.length,fmt=n=>n.toLocaleString('en-IN',{maximumFractionDigits:2,minimumFractionDigits:2}),pct=n=>'<b class="'+(n>=0?'up':'down')+'">'+(n>0?'+':'')+n.toFixed(2)+'%</b>'
 const names=['Nifty 50','Bank Nifty','Sensex','India VIX'],pages=['Market pulse','Screener','Heatmap','Watchlist','Strategy lab']
 let page=0,focus=0,period=63,sector='',scan='',key='change',dir=-1,watch=JSON.parse(localStorage.orbit||'[]'),live={},visible=[]
-const series=window.quotes.map(([s,g,r])=>{
+function analytics([s,g,r]){
  const c=r.map(x=>x[4]),price=c.at(-1),ma=(n,end=c.length)=>avg(c.slice(end-n,end)),d=c.slice(1).map((x,i)=>x-c[i])
  let gain=0,loss=0
  d.forEach((x,i)=>{let a=1/Math.min(i+1,14);gain+=(Math.max(0,x)-gain)*a;loss+=(Math.max(0,-x)-loss)*a})
  const hi=Math.max(...r.slice(-252).map(x=>x[2])),lo=Math.min(...r.slice(-252).map(x=>x[3]))
  return {s,g,r,c,price,change:100*(price/c.at(-2)-1),rsi:100*gain/(gain+loss||1),vol:r.at(-1)[5]/(avg(r.slice(-51,-1).map(x=>x[5]))||1),hi,lo,ma,breakout:price>Math.max(...r.slice(-56,-1).map(x=>x[2])),trend:price>ma(50)&&ma(50)>ma(150)&&ma(150)>ma(200)&&ma(200)>ma(200,c.length-22)&&price>=lo*1.3&&price>=hi*.75}
-})
+}
+const series=window.quotes.map(analytics)
 const stocks=series.filter(x=>x.g!='Indices'),indices=series.filter(x=>x.g=='Indices'),groups=[...new Set(stocks.map(x=>x.g))]
 const filters={'All stocks':()=>true,'Stage 2 style':x=>x.trend,'55D breakout':x=>x.breakout,'Near 52W high':x=>x.price>=.98*x.hi,'Volume ≥ 2×':x=>x.vol>=2,'RSI below 30':x=>x.rsi<30,'Gainers':x=>x.change>0,'Losers':x=>x.change<0}
 function chart(c,big=false){
@@ -16,7 +17,7 @@ function chart(c,big=false){
  return '<svg viewBox="0 0 '+(w+(big?86:0))+' '+h+'">'+(big?[.05,.35,.65,.95].map(t=>'<path stroke="#e3ebf1" d="M0 '+t*h+'h650"/><text x="661" y="'+(t*h+4)+'" font-size="12" fill="#64758a">'+fmt(b-t*(b-a))+'</text>').join(''):'')+'<polygon fill="'+color+'" opacity=".09" points="0,'+h+' '+line+' '+w+','+h+'"/><polyline fill="none" stroke="'+color+'" stroke-width="2" points="'+line+'"/></svg>'
 }
 const btn=(s,fn,on=false)=>'<button class="'+(on?'active':'')+'" onclick="'+fn+'">'+s+'</button>'
-function go(i){page=i;sector=scan=$('q').value='';render()}
+function go(i){if(i>=5)return desk(i);$('cards').style.display='';$('foot').hidden=false;$('stamp').textContent='50-stock daily sample · '+stocks[0].r.at(-1)[0];$('q').oninput=list;page=i;sector=scan=$('q').value='';render()}
 function render(){
  $('nav').innerHTML=pages.map((s,i)=>btn(s,'go('+i+')',page===i)).join('')
  $('title').textContent=pages[page]
@@ -27,10 +28,10 @@ function render(){
 }
 function focusIndex(i){focus=i;go(0)}
 function choose(g){page=1;sector=g;render()}
-function list(){
+function list(){if(page>=5)return;
  visible=stocks.filter(x=>(page!==3||watch.includes(x.s))&&(!sector||sector===x.g)&&filters[scan||'All stocks'](x)&&x.s.includes($('q').value.toUpperCase())).sort((a,b)=>dir*(typeof a[key]==='string'?a[key].localeCompare(b[key]):a[key]-b[key]))
  $('count').textContent=(page===4?'Select a stock to backtest':'Stocks')+' · '+visible.length
- $('feed').textContent=Object.keys(live).length?'Angel One · '+Object.keys(live).length+' quotes · RELIANCE feed '+(live.RELIANCE?.[1]||'unavailable')+' IST · checks every minute':feed
+ $('feed').textContent=Object.keys(live).length?'Angel One · '+Object.keys(live).length+' quotes · RELIANCE feed '+(live.RELIANCE?.[1]||'unavailable')+' IST · rolling snapshot':feed
  $('results').innerHTML=!visible.length?'No matches. Change filters or star a stock in Screener.':page===2?'<div class=tiles>'+visible.map((x,i)=>'<button style="background:'+(x.change>=0?'#00886c':'#c43753')+';opacity:'+Math.min(1,.7+Math.abs(x.change)/10)+'" onclick="openStock('+i+')">'+x.s+'<br>'+x.change.toFixed(2)+'%</button>').join('')+'</div>':'<table><thead><tr>'+['Symbol','Sector','Close ₹','Angel LTP ₹','Change','RSI 14','Rel. vol','52W high','30 sessions'].map((s,i)=>{let k=['s','g','price',null,'change','rsi','vol','hi'][i];return '<th '+(k?'onclick="sortBy(&quot;'+k+'&quot;)"':'')+'>'+s+(key===k?dir===1?' ↑':' ↓':'')+'</th>'}).join('')+'</tr></thead><tbody>'+visible.map((x,i)=>'<tr data onclick="openStock('+i+')"><td><button aria-label="Toggle watchlist" onclick="event.stopPropagation();star('+i+')">'+(watch.includes(x.s)?'★':'☆')+'</button><b>'+x.s+'</b></td><td>'+x.g+'</td><td>'+fmt(x.price)+'</td><td title="'+(live[x.s]?.[1]||'')+'">'+(live[x.s]?fmt(live[x.s][0]):'—')+'</td><td>'+pct(x.change)+'</td><td>'+x.rsi.toFixed(1)+'</td><td>'+x.vol.toFixed(2)+'×</td><td>'+fmt(x.hi)+'</td><td>'+chart(x.c.slice(-30))+'</td></tr>').join('')+'</tbody></table>'
 }
 function sortBy(k){dir=key===k?-dir:-1;key=k;list()}
@@ -39,7 +40,7 @@ function openStock(i){
  let x=visible[i];$('detail').innerHTML='<div class=row><h2>'+x.s+' · ₹'+fmt(x.price)+'</h2>'+pct(x.change)+btn('Close','document.querySelector(&quot;dialog&quot;).close()')+'</div>'+chart(x.c.slice(-126),true)+'<p>6 months · 52W range ₹'+fmt(x.lo)+' – '+fmt(x.hi)+'</p><p>'+[50,150,200].map(n=>'SMA '+n+' · '+fmt(x.ma(n))).join(' &nbsp; ')+'</p><h2>Moving average backtest</h2><label>Fast <input id=fast type=number value=20 style="width:70px"></label> <label>Slow <input id=slow type=number value=50 style="width:75px"></label> '+btn('Run test','backtest('+stocks.indexOf(x)+')')+'<p id=out></p><small>Long while fast SMA exceeds slow SMA. Next open fills, 0.1% simulated cost each side. Final position valued at last close.</small>';$('detail').showModal();backtest(stocks.indexOf(x))
 }
 function backtest(i){
- let x=stocks[i],a=+$('fast').value,b=+$('slow').value,e=1,inTrade=false,n=0,peak=1,dd=0
+ let x=i===-1?detailBars:stocks[i],a=+$('fast').value,b=+$('slow').value,e=1,inTrade=false,n=0,peak=1,dd=0
  if(!Number.isInteger(a)||!Number.isInteger(b)||a<1||a>=b||b>=x.c.length)return $('out').textContent='Use whole numbers with 1 ≤ fast < slow < '+x.c.length
  for(let j=b;j<x.c.length;j++){
  let open=x.r[j][1],next=x.ma(a,j)>x.ma(b,j)
@@ -56,4 +57,5 @@ async function load(){try{let r=await fetch('/quotes');if(!r.ok)throw Error();li
 $('stamp').textContent='Daily snapshot · '+stocks[0].r.at(-1)[0]
 $('foot').textContent='Yahoo Finance daily history · Equal-weight sector averages for this sample. Screens use daily closes. Angel One LTP is shown separately. Research only.'
 $('q').oninput=list;document.onkeydown=e=>{if(e.key==='/'&&!$('detail').open){e.preventDefault();$('q').focus()}}
-render();load();setInterval(load,60000)
+
+

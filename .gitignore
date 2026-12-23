@@ -9,3 +9,5 @@ __pycache__/
 
 /quotes.js
 /quotes.tmp
+
+/cache/

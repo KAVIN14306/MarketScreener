@@ -6,4 +6,4 @@ if not exist quotes.js (
  pause
  exit /b 1
 )
-python server.py
+python server.py --open

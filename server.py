@@ -1,59 +1,74 @@
-"""Loopback only. The browser can request a fixed market snapshot, never an arbitrary MCP call."""
-from pathlib import Path
+from market import *
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
-import json,sys,subprocess,threading,time
-root=Path(__file__).resolve().parent
-bridge=Path.home()/'.codex/market-mcp/bridge.py'
-tokens='1333 4963 5900 3045 1922 5258 4668 1594 11536 7229 13538 3787 18365 10999 2031 910 1348 2181 2885 2475 11630 14977 20374 526 3351 694 881 157 10940 1660 1394 3506 17963 547 1964 3499 11723 1363 317 16675 4306 467 21808 11483 383 25 15083 11532 1232 10604'
-def fetch():
- p=subprocess.Popen([sys.executable,str(bridge),'angel-one'],stdin=-1,stdout=-1,stderr=-3,text=True,encoding='utf8')
- timer=threading.Timer(60,p.kill);timer.start()
- def rpc(i,m,args):
-  print(json.dumps(dict(jsonrpc='2.0',method=m,params=args,**({'id':i} if i else {}))),file=p.stdin,flush=True)
-  if i:
-   for line in p.stdout:
-    if line.startswith('{'):
-     x=json.loads(line)
-     if x.get('id')==i:return x['result']
-   raise ConnectionError()
- try:
-  rpc(1,'initialize',dict(protocolVersion='2025-03-26',capabilities={},clientInfo=dict(name='Orbit',version='1')))
-  rpc(None,'notifications/initialized',{})
-  tools=rpc(2,'tools/list',{})['tools']
-  print('Tools available',len(tools),flush=True)
-  res=rpc(3,'tools/call',dict(name='get_market_quote',arguments=dict(exchange='NSE',mode='FULL',symboltoken=tokens.replace(' ',','))))
-  data=json.loads(res['content'][0]['text'])['data']['fetched']
-  out={x['tradingSymbol'][:-3]:[float(x['ltp']),x['exchFeedTime']] for x in data if x['tradingSymbol'].endswith('-EQ')}
-  if not out:raise ValueError()
-  return out
- finally:
-  timer.cancel();p.stdin.close()
-  try:p.wait(3)
-  except subprocess.TimeoutExpired:p.kill()
-lock=threading.Lock()
-cache=None
-until=0
+from urllib.parse import urlsplit,parse_qs
+import webbrowser
+zone=dt.timezone(dt.timedelta(hours=5.5))
+now=lambda:dt.datetime.now(zone)
+path=cache/'market.json'
+def refresh():
+ while True:
+  try:
+   if not path.exists() or time.time()-path.stat().st_mtime>86400 or (now().weekday()<5 and 915<=int(now().strftime('%H%M'))<=1535):update()
+  except Exception as e:print(type(e).__name__,flush=True)
+  time.sleep(15 if 915<=int(now().strftime('%H%M'))<=1535 else 600)
+def history(s):
+ if not re.fullmatch('[A-Z0-9&-]{1,25}',s):raise ValueError()
+ f=cache/('bars_'+s+'.json')
+ if f.exists() and time.time()-f.stat().st_mtime<18000:return json.loads(f.read_bytes())
+ end='today';rows={}
+ for _ in range(5):
+  z=bhav.call('get_stock_history',symbol=s,endDate=end,months=3)
+  if not z.get('data'):break
+  for x in z['data']:
+   if x['series']=='EQ' and x['close']>0:rows[x['date']]=[x[k] for k in ('date','open','high','low','close','volume')]
+  end=str(dt.date.fromisoformat(z['from_date'])-dt.timedelta(days=1))
+  time.sleep(.18)
+ result=sorted(rows.values())
+ if result:save(f.name,result)
+ return result
+def options(s,expiry):
+ if s not in ('NIFTY','BANKNIFTY'):raise ValueError()
+ contracts=[x for x in master() if x['instrumenttype']=='OPTIDX' and x['name']==s]
+ dates=sorted({x['expiry'] for x in contracts if dt.datetime.strptime(x['expiry'],'%d%b%Y').date()>=now().date()},key=lambda v:dt.datetime.strptime(v,'%d%b%Y'))
+ if expiry not in dates:expiry=dates[0]
+ spot=quotes(['99926000' if s=='NIFTY' else '99926009'])[0]['ltp']
+ chain={x['token']:[float(x['strike'])/100,x['symbol'][-2:],int(x['lotsize'])] for x in contracts if x['expiry']==expiry}
+ ids=sorted(chain,key=lambda k:abs(chain[k][0]-spot))[:50]
+ time.sleep(1.2)
+ rows=[chain[x['symbolToken']]+[x['ltp'],x['opnInterest'],x['exchFeedTime']] for x in quotes(ids,'NFO')]
+ return dict(spot=spot,expiry=expiry,dates=dates,rows=sorted(rows))
+def research(s,kind):
+ if kind=='indices':return bhav.call('get_index_snapshot',date='today',filter='')['indices']
+ if not re.fullmatch('[A-Z0-9&-]{1,25}',s):raise ValueError()
+ today=now().date()
+ if kind=='actions':return bhav.call('get_corporate_actions',symbol=s,fromDate=str(today-dt.timedelta(days=730)),toDate=str(today))['actions']
+ token=next(x['token'] for x in master() if x['exch_seg']=='NSE' and x['symbol']==s+'-EQ')
+ data=angel.call('get_candle_data',exchange='NSE',symboltoken=token,interval='FIVE_MINUTE',fromdate=str(today-dt.timedelta(days=7))+' 09:15',todate=now().strftime('%Y-%m-%d %H:%M'))['data']
+ return [[x[0][:16].replace('T',' '),*x[1:6]] for x in data if x[0][:10]==data[-1][0][:10] and '09:15'<=x[0][11:16]<'15:30']
 class Handler(BaseHTTPRequestHandler):
  def do_GET(self):
-  global cache,until
   if self.headers.get('Host') not in ('127.0.0.1:8765','localhost:8765') or self.headers.get('Sec-Fetch-Site')=='cross-site':return self.send_error(403)
-  name=self.path.split('?')[0]
-  if name=='/quotes':
-   with lock:
-    if time.time()>until:
-     try:cache=json.dumps(fetch()).encode()
-     except Exception:cache=None
-     until=time.time()+60
-    if not cache:return self.send_error(503)
-    data=cache
-   mime='application/json'
-  elif name in ('/','/index.html','/app.js','/quotes.js'):
-   f=root/('index.html' if name=='/' else name[1:])
-   if not f.is_file():return self.send_error(404)
-   data=f.read_bytes();mime='text/html' if f.suffix=='.html' else 'text/javascript'
-  else:return self.send_error(404)
+  u=urlsplit(self.path);name=u.path
+  q=parse_qs(u.query);s=q.get('s',[''])[0]
+  mime='application/json'
+  try:
+   if name=='/market':data=path.read_bytes()
+   elif name in ('/actions','/indices','/intraday'):data=json.dumps(research(s,name[1:])).encode()
+   elif name=='/history':data=json.dumps(history(s)).encode()
+   elif name=='/options':data=json.dumps(options(s,q.get('expiry',[''])[0])).encode()
+   elif name=='/quotes':
+    d=json.loads(path.read_bytes())
+    data=json.dumps({a[0]:[a[1],a[10]] for a in d['rows'] if a[11]=='Angel One'}).encode()
+   elif name in ('/','/index.html','/app.js','/pro.js','/quotes.js'):
+    f=root/('index.html' if name=='/' else name[1:])
+    data=f.read_bytes();mime='text/html' if f.suffix=='.html' else 'text/javascript'
+   else:return self.send_error(404)
+  except Exception as e:
+   print(type(e).__name__,flush=True)
+   return self.send_error(503)
   self.send_response(200);self.send_header('Content-Type',mime+'; charset=utf-8');self.send_header('Cache-Control','no-store');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
 if __name__=='__main__':
- if '--check' in sys.argv:
-  d=fetch();print(len(d),set(x[0] for x in json.loads((root/'quotes.js').read_text()[14:])[4:])-set(d))
- else:ThreadingHTTPServer(('127.0.0.1',8765),Handler).serve_forever()
+ srv=ThreadingHTTPServer(('127.0.0.1',8765),Handler)
+ threading.Thread(target=refresh,daemon=True).start()
+ if '--open' in sys.argv:webbrowser.open('http://127.0.0.1:8765/')
+ srv.serve_forever()

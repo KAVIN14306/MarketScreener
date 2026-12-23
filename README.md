@@ -1,7 +1,17 @@
 # Orbit Market Screener
 
-Run Start.cmd on Windows with Python 3.13 and open http://127.0.0.1:8765/. Run python refresh.py to refresh historical data after close and reload the page. The local cache updates only after all series succeed.
+On this Windows machine run Start.cmd to open http://127.0.0.1:8765/. The server needs Python 3.13, the local Codex market-mcp bridge and the configured NSE and Angel One MCP clients. Credentials stay outside the repository. The web routes only read market data. Paper fills, alerts and watchlists use browser storage on this origin.
 
-The watchlist lives in browser storage. The 50 equities are a selected sample. History uses Yahoo daily bars. The trend filter checks moving average alignment, a rising 200-session average and proximity to annual extremes. Backtests ignore dividends, taxes and slippage.
+## Market data
 
-Angel One quotes require the local ~/.codex/market-mcp/bridge.py installation and Claude Desktop settings. The web server only requests predefined NSE quotes. No keys or quotes are tracked.
+The NSE universe merges NSE capital market EQ rows and Angel One instruments ending in -EQ. The default Traded screen hides zero volume entries. All EQ includes indicative values and ETFs. This is not a list of all exchange segments. Prices, including quotes for inactive symbols, may be stale. Use Feed IST and Source. The assembly time is local to Orbit.
+
+During weekday market hours the backend polls in batches of 50, then publishes the completed snapshot. The browser checks every 30 seconds. A full pass takes minutes. The fallback NSE catalog refreshes at most every 15 minutes. Run python market.py with the server stopped for a manual rebuild. Local caches are excluded from Git.
+
+Select a row to load up to five three-month chunks of daily NSE history, five-minute broker bars or corporate actions. Daily charts show the latest 65 bars. Technical scans use the current filtered list at launch. A full scan can take hours. Narrow by sector sample, watchlist or liquidity for faster results. Missing data is counted. The legacy 50-stock views and index pulse use a separate Yahoo snapshot updated by python refresh.py. NSE indices shows official daily index data.
+
+The option chain requests up to 50 contracts nearest spot for a selected index and expiry. PCR covers displayed strikes only. Simulations omit spreads, taxes and slippage. No automatic orders. The paper account starts with one million virtual rupees. Alerts display only in the open NSE universe view.
+
+## Coverage gaps
+
+Full Phoenix feature parity has not been reached. Missing feeds include institutional flows, fundamentals, news, IPO and regulatory lists, expired contract history and reliable Greeks. Options replay, historical options backtesting, background notifications and automated bots are outstanding. No tick stream or live-session validation. Scans and calculations are independent approximations.
