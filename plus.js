@@ -52,7 +52,8 @@ function archiveLab(){
     a.download=s+'-'+expiry+(all?'-daily.csv':'-review.csv');a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
    }
    $('afilter').onchange=()=>{
-    const shown=rows.filter(r=>[true,!r[3],r[3]>0&&r[3]<375,r[3]===375,r[14]!=null&&r[14]<375,r[7]!=null&&r[6]!==r[7]][$('afilter').selectedIndex])
+    const selected=$('coverageCards')?.dataset.day
+    const shown=rows.filter(r=>(!selected||r[0]===selected)&&[true,!r[3],r[3]>0&&r[3]<375,r[3]===375,r[14]!=null&&r[14]<375,r[7]!=null&&r[6]!==r[7]][$('afilter').selectedIndex])
     $('alist').innerHTML=dataTable(head,shown)
     $('alist').querySelectorAll('tbody tr').forEach((tr,i)=>{
      const [date,strike,kind,n]=shown[i]
@@ -76,8 +77,32 @@ function archiveLab(){
    $('afilter').onchange()
    let imported=new Map()
    multiPanel(panel,s,expiry,rows,()=>imported)
+   recoveryPanel(panel,rows)
+   const match=$('useLibrary'),msg=$('libMatch')
+   match.onclick=async()=>{
+    match.disabled=true
+    let added=0,rejected=0
+    const next=new Map()
+    try{
+     const items=await libraryDays(s,expiry)
+     for(const item of items){
+      if(!panel.isConnected||!match.isConnected)return
+      const ref=rows.find(r=>r[0]===item.date&&r[1]===item.strike&&r[2]===item.type)
+      if(!ref||!ref[3]||ref[3]===375)continue
+      msg.textContent='Checking '+item.date+' '+item.strike+' '+item.type
+      try{
+       const broker=await api('/minute-day?'+new URLSearchParams({s,expiry,date:item.date,strike:item.strike,kind:item.type}))
+       const candidate=verifiedSupplement(item,ref,broker)
+       if(candidate){next.set(item.id,candidate);added+=candidate.rows.length}
+      }catch{rejected++}
+     }
+     if(added){imported=next;info.textContent='Saved library active for both tests';importField.value=''}
+     msg.textContent=items.length+' library sessions | '+added+' additional test minutes | '+rejected+' rejected. Broker archive unchanged.'
+    }catch{msg.textContent='Unable to read the saved library.'}
+    finally{match.disabled=false}
+   }
    const importField=$('suppCsv'),info=$('suppInfo')
-   $('suppClear').onclick=()=>{imported=new Map();info.textContent='Broker only';importField.value=''}
+   $('suppClear').onclick=()=>{imported=new Map();info.textContent='Broker only';msg.textContent='';importField.value=''}
    importField.onchange=async()=>{
     const next=new Map(),files=[...importField.files]
     imported=new Map()
@@ -550,4 +575,60 @@ function multiPanel(panel,s,expiry,rows,imported){
   out.innerHTML=pulseCards([['Net ₹',nets.length?money(nets.reduce((a,b)=>a+b,0)):'—'],['Winning days',nets.length?(100*nets.filter(v=>v>0).length/nets.length).toFixed(1)+'%':'—'],['Worst day ₹',nets.length?money(Math.min(...nets)):'—'],['Skipped',skips.length]])+dataTable(['Day','Trades','Net ₹'],daily)+(skips.length?dataTable(['Skipped day','Reason'],skips):'')+'<button>Export trades</button>'+dataTable(head,trades)
   out.querySelector('button').onclick=()=>wideCSV('orbit-trades',head,trades)
  }
+}
+
+function sessionSummary(rows){
+ const groups=new Map()
+ for(const r of rows){
+  const a=groups.get(r[0])||[r[0],0,0,0,0,0,0]
+  a[1]++;a[2]+=r[3];a[3]+=Number(r[3]===375);a[4]+=Number(r[3]>0&&r[3]<375)
+  a[5]+=Number(!r[3]);a[6]+=Number(r[3]<375&&r[16]===0)
+  groups.set(r[0],a)
+ }
+ return [...groups.values()]
+}
+function recoveryPanel(panel,rows){
+ const el=document.createElement('section')
+ panel.prepend(el)
+ el.innerHTML='<div class=row><h2>Session coverage</h2><button id=allDates>All days</button><button id=coverageCsv>Export summary</button></div><p>Select a date to filter the archive table. Teal shows recorded minutes. Unobserved time includes periods without trades.</p><div id=coverageCards></div><div class=row><button id=useLibrary>Match saved CSV library</button><span id=libMatch role=status></span></div>'
+ const summary=sessionSummary(rows)
+ const cards=$('coverageCards')
+ $('coverageCsv').onclick=()=>wideCSV('orbit-coverage',['Date','Contracts','Minutes','Complete','Partial','Absent','Short at execution limit'],summary)
+ const choose=day=>{
+  cards.dataset.day=day
+  for(const b of cards.children)b.setAttribute('aria-pressed',String(b.dataset.date===day))
+  $('afilter').onchange()
+ }
+ $('allDates').onclick=()=>choose('')
+ for(const [date,total,minutes,full,partial,absent,limited] of summary){
+  const b=document.createElement('button'),pct=100*minutes/(375*total)
+  b.dataset.date=date
+  b.innerHTML='<strong>'+safeText(date)+'</strong><b>'+pct.toFixed(1)+'%</b><span class=coverageBar><i style="width:'+pct+'%"></i></span><span>'+full+' full · '+partial+' partial · '+absent+' absent</span><small>'+limited+' short at execution limit</small>'
+  b.onclick=()=>choose(cards.dataset.day===date?'':date)
+  cards.append(b)
+ }
+}
+function libraryDays(symbol,expiry){
+ return new Promise((resolve,reject)=>{
+  const open=indexedDB.open('orbitLicensedMinutes',1)
+  open.onupgradeneeded=()=>open.result.createObjectStore('days',{keyPath:'id'})
+  open.onerror=()=>reject(Error('Library unavailable'))
+  open.onsuccess=()=>{
+   const db=open.result,prefix=symbol+'|'+expiry+'|'
+   const read=db.transaction('days').objectStore('days').getAll(IDBKeyRange.bound(prefix,prefix+'\uffff'))
+   read.onsuccess=()=>resolve(read.result)
+   read.onerror=()=>reject(Error('Read failed'))
+   db.close()
+  }
+ })
+}
+function verifiedSupplement(item,ref,broker){
+ if(!broker.rows||broker.rows.length!==ref[3]||item.lot!==broker.lot)throw Error('Unmatched broker session')
+ const seen=new Set(broker.rows.map(r=>r[0]))
+ const fresh=validMinutes(item.rows,item.date).filter(r=>!seen.has(r[0])&&r[5]>0)
+ if(!fresh.length)return null
+ if(ref[16]==null||fresh.length>ref[16])throw Error('Execution count exceeded')
+ const candidate={...item,rows:fresh}
+ supplementDay(broker,candidate,ref)
+ return candidate
 }

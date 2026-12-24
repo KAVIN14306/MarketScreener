@@ -141,13 +141,36 @@ function minuteDesk(seed){
  }
  function replay(rows,lot){
   let i=0,open=null,net=0,events=[]
-  panel.innerHTML=`<div class=row><button id=mrPlay>Play</button><button id=mrStep>Next minute</button><button id=mrReset>Restart</button><select id=mrSpeed><option value=1000>1×</option><option value=250>4×</option><option value=100>10×</option></select><input id=mrRange aria-label="Replay bar" type=range min=0 max=${rows.length-1} value=0 style="flex:1"></div><p id=mrBar></p><div style="max-width:800px" id=mrChart></div><div class=row>${field('mrLots','Lots',1)}${field('mrCost','Round trip ₹',0)}<button id=mrBuy>Long</button><button id=mrSell>Short</button><button id=mrExit>Exit</button></div><p>Simulated fills use the next recorded open. Seeking or restarting clears practice trades. Any position left at the last bar is marked at its close.</p><div id=mrBook></div>`
+  panel.innerHTML=`<div class=row><button id=mrPlay>Play</button><button id=mrStep>Next bar</button><button id=mrReset>Restart</button><select id=mrSpeed><option value=1000>1×</option><option value=250>4×</option><option value=100>10×</option></select><input id=mrRange aria-label="Replay bar" type=range min=0 max=${rows.length-1} value=0 style="flex:1"></div><div class=row><label>Jump to IST <input id=mrSeek type=time min=09:15 max=15:29 value=09:15></label><button id=mrJump>Go</button><button id=mrExport>Export practice trades</button><span id=mrNote role=status></span></div><div id=mrStrip aria-label="Recorded minutes across the trading session"></div><p id=mrBar></p><div style="max-width:800px" id=mrChart></div><div class=row>${field('mrLots','Lots',1)}${field('mrCost','Round trip ₹',0)}<button id=mrBuy>Long</button><button id=mrSell>Short</button><button id=mrExit>Exit</button></div><p>Simulated fills use the next recorded open. Seeking or restarting clears practice trades. Any position left at the last bar is marked at its close.</p><div id=mrBook></div>`
   const chartBox=$('mrChart')
   const gaps=minuteWindows(rows)
+  const keys=new Map(rows.map((r,j)=>[r[0].slice(-5),j]))
+  const strip=$('mrStrip')
+  for(let m=555;m<930;m++){
+   const t=String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')
+   const slot=document.createElement('i')
+   slot.title=t+(keys.has(t)?' recorded':' unavailable')
+   if(keys.has(t)){slot.className='recorded';slot.onclick=()=>seek(keys.get(t))}
+   strip.append(slot)
+  }
+  $('mrJump').onclick=()=>{
+   const time=$('mrSeek').value
+   stop()
+   if(!keys.has(time))return $('mrNote').textContent='No bar at that time. Position unchanged.'
+   seek(keys.get(time))
+  }
+  $('mrExport').onclick=()=>wideCSV('orbit-replay-'+rows[0][0].slice(0,10),['IST','Action','Price','Net INR'],events)
+
   if(gaps.length)chartBox.insertAdjacentHTML('afterend','<details><summary>'+gaps.length+' gaps · '+(375-rows.length)+' unobserved minutes (includes possible no-trade periods)</summary>'+dataTable(['From IST','Through IST','Minutes'],gaps)+'</details>')
   function draw(){
    const [time,o,h,l,c,v]=rows[i],last=i===rows.length-1
    $('mrRange').value=i
+   $('mrExport').disabled=!events.length
+   strip.querySelector('.current')?.classList.remove('current')
+   const [hour,minute]=time.slice(-5).split(':').map(Number)
+   strip.children[hour*60+minute-555].classList.add('current')
+   $('mrNote').textContent='Bar '+(i+1)+' / '+rows.length+' | '+(375-rows.length)+' unobserved minutes'
+
    $('mrBar').textContent=time+' IST · O '+money(o)+' H '+money(h)+' L '+money(l)+' C '+money(c)+' Vol '+num(v)
    chartBox.innerHTML=replayCandles(rows.slice(0,i+1))
    $('mrSell').disabled=$('mrBuy').disabled=!!open||last
@@ -167,7 +190,7 @@ function minuteDesk(seed){
    if(side&&(!Number.isSafeInteger(n)||n<1||n>1000||fee<0))return $('mrBar').textContent='Check lots and costs.'
    const [time,p]=rows[++i]
    if(side){open={units:n*lot*side,p,fee};events.push([time,side>0?'Long':'Short',p,null])}
-   else{const pnl=(p-open.p)*open.units-open.fee;events.push([time,'Exit',p,money(pnl)]);net+=pnl;open=null}
+   else{const pnl=(p-open.p)*open.units-open.fee;events.push([time,'Exit',p,+pnl.toFixed(2)]);net+=pnl;open=null}
    draw()
   }
   $('mrBuy').onclick=()=>trade(1);$('mrSell').onclick=()=>trade(-1);$('mrExit').onclick=()=>trade(0)

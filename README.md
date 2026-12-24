@@ -214,3 +214,9 @@ Use Ctrl+K to find a tool, Enter to open the first match and Pin page to keep a 
 ## Intraday reference levels
 
 Scanners > Intraday compares each matching quote against the previous available NSE archive. Select a count to filter above the prior high, below the prior low or at least twice normal volume. The scanner checks the prior close and suppresses unmatched levels. RVOL uses 15 full prior archived sessions. RSI uses the last 14 simple changes including the quote. The trend line shows recent daily closes plus the quote. Historical prices are unadjusted. A cached quote is not a live trading signal.
+
+## Archive coverage and replay
+
+In Archive lab, select a date card to filter contract rows. Export summary reports broker coverage. Match saved CSV library reads the current browser's Orbit minute library. It uses only supplemental positive-volume minutes for matching partial sessions, checks lot size, NSE daily bounds and the session execution limit, and leaves broker files intact. Matching replaces the active test supplement when it finds additional bars. CSV provenance remains the user's responsibility. Tests use all selected archive dates even when the table has a day filter.
+
+Minute replay highlights observed times on a 375-minute strip. Selecting a recorded minute restarts practice from that point. Jumping to an absent minute leaves practice positions unchanged. Export practice trades saves the current simulation.

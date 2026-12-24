@@ -49,6 +49,18 @@ header>select option{background:#19304c;color:white}
 #dayRows tbody tr:hover td{background:#e7f6f2;color:#124c4b}
 .night #dayRows tbody tr:hover td{background:#20425a;color:white}
 @media(max-width:700px){#dayPanel>.row{display:grid;grid-template-columns:1fr 1fr;gap:6px}#dayPanel>.row>*{width:100%;min-width:0;padding:8px}#dayPanel #dayMetrics{margin-bottom:12px}#dayDates{font-size:12px;margin:8px 0}#dayRows p{margin:6px 0}}
+#coverageCards{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px;margin:15px 0}
+#coverageCards button{display:grid;gap:8px;text-align:left;padding:16px;border-radius:14px;background:linear-gradient(125deg,#0b223d,#154859);color:#e5effe;border:2px solid transparent}
+#coverageCards button[aria-pressed=true],#coverageCards button:hover{border-color:#29dab2}
+#coverageCards strong{font-size:14px;letter-spacing:.3px}#coverageCards b{font-size:25px;color:#7cf6d4}
+.coverageBar{display:block;background:#446177;height:6px;border-radius:9px;overflow:hidden}
+.coverageBar i{display:block;height:100%;background:#56e5bb}
+#coverageCards small{color:#bdd0e2}
+@media(max-width:650px){#coverageCards{display:flex;overflow:auto}#coverageCards button{min-width:185px}}
+#mrStrip{display:flex;height:22px;background:#c8d1df;border-radius:7px;margin:12px 0;overflow:hidden}
+#mrStrip i{flex:1}#mrStrip .recorded{background:#148c82;cursor:pointer}
+#mrStrip .recorded:hover,#mrStrip .current{background:#ffbf52;box-shadow:0 0 0 2px #ffbf52;z-index:1}
+#mrNote,#libMatch{font-size:13px}#mrBar{font-variant-numeric:tabular-nums}
 </style>
 <header><strong><i>◉</i> Orbit</strong><div class=toolBox><input id=toolFinder type=search placeholder="Find a tool   Ctrl K" aria-label="Find a tool" autocomplete=off><div id=toolHits hidden></div></div><button id=palette>Dark mode</button><nav id=nav></nav><input class=push id=q type=search placeholder="Search stocks  /" aria-label="Search stocks"></header>
 <main><div id=alarm role=status class=up></div><div class=row><h1 id=title>Market pulse</h1><span class=push id=stamp>Loading daily history…</span></div><div id=cards class=grid></div><div id=body></div><footer id=foot></footer></main><dialog id=detail></dialog>
