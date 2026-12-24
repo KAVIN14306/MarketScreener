@@ -61,3 +61,11 @@ Choose up to five studies. Search by name or group, adjust the period where supp
 ## Advanced paper rules
 
 Under Bots & alerts, Trend + RSI uses an upward simple moving average crossover. Channel breakout requires the first observed sample in an interval to exceed the preceding slow-window sample high and the fast average. Both require a minimum simple RSI. Samples use clock-aligned intervals and skip missing ticks. State warms up each session. Entry times use IST and exclude the end time. Earlier risk exits, maximum holding time and session exits depend on incoming ticks. A paused rule cannot exit. Long-only simulated fills exclude fees and slippage. Enabling a rule is manual and never sends a broker order.
+
+## Intraday charts and Portfolio Lab
+
+Chart Studio supports 5, 15, 30 and 60 minute bars. Angel One five-minute history is grouped from 09:15 IST per session, including a shorter final interval where applicable. While the chart is open it samples the latest WebSocket price every five seconds. A tick under 45 seconds old is marked live. Sampled highs and lows can miss trades, new bars lack volume until the next broker refresh, and missing ticks leave the last candle visible. Drawings are saved separately per symbol and timeframe.
+
+Portfolio Lab accepts up to ten NSE symbols. Drag signal cards into Entry or Exit or use the add buttons. Edit the comparisons and select all or any entry conditions. Any exit condition can close a position. Save setup stores one configuration locally. Simulations use daily history only and do not activate automation. Each symbol has a separate equal starting allocation. Signals at close fill at the next available open with whole shares and user-specified basis points charged on each side. The comparison buys at the first available open. Both curves mark holdings at close and carry prior values across gaps. Returns are price-only, without slippage, taxes beyond entered costs, or dividends. Selected symbols introduce selection bias. Data before the selected period can warm up indicators. A partial session can affect the final valuation.
+
+Run `node test_portfolio.js` to check fills, fees, date boundaries, benchmark and drawdown.

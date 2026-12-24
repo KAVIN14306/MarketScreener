@@ -56,8 +56,64 @@ def studies(rows,names):
   for label,values in zip(f.output_names,outputs):
    result.append([spec+(' '+label if len(outputs)>1 else ''),library[name][0] in ('Overlap Studies','Price Transform') and name!='HT_TRENDMODE',[round(float(x),6) if np.isfinite(x) else None for x in values]])
  return result
-def studio(symbol,query):
+def studio(symbol,query,frame=0):
  names=query.split(',') if query else []
  if len(names)>5:raise ValueError()
+ if frame:
+  rows,stamp=intraday(symbol,frame)
+  out=[];skipped=[]
+  for name in names:
+   try:out.extend(studies(rows,[name]))
+   except ValueError:skipped.append(name)
+  return dict(rows=rows,library=library,studies=out,stamp=stamp,skipped=skipped)
  rows=prices(symbol)
  return dict(rows=rows,library=library,studies=studies(rows,names),seasons=seasons(rows))
+
+intraday_cache={}
+intraday_lock=threading.Lock()
+ist=dt.timezone(dt.timedelta(hours=5.5))
+
+def aggregate(rows,minutes):
+ if minutes not in (5,15,30,60):raise ValueError()
+ bars=[]
+ for date,o,h,l,c,v in rows:
+  t=dt.datetime.fromisoformat(date)
+  minute=t.hour*60+t.minute-555
+  if not 0<=minute<375:continue
+  start=(t-dt.timedelta(minutes=minute%minutes)).strftime('%Y-%m-%d %H:%M')
+  if not bars or bars[-1][0]!=start:bars.append([start,o,h,l,c,v])
+  else:
+   a=bars[-1]
+   a[2]=max(h,a[2]);a[3]=min(l,a[3]);a[4]=c
+   a[5]=None if v is None or a[5] is None else a[5]+v
+ return bars
+
+def intraday(symbol,minutes):
+ from market import master
+ from feeds import angel
+ from stream import ticks
+ if not re.fullmatch('[A-Z0-9&-]{1,25}',symbol) or minutes not in (5,15,30,60):raise ValueError()
+ now=dt.datetime.now(ist)
+ with intraday_lock:
+  updated,rows=intraday_cache.get(symbol,(0,[]))
+  if time.time()-updated>90:
+   token=next(x['token'] for x in master() if x['exch_seg']=='NSE' and x['symbol']==symbol+'-EQ')
+   raw=angel.call('get_candle_data',exchange='NSE',symboltoken=token,interval='FIVE_MINUTE',fromdate=str(now.date()-dt.timedelta(days=7))+' 09:15',todate=now.strftime('%Y-%m-%d %H:%M')).get('data')
+   if raw:
+    rows=sorted([[x[0][:16].replace('T',' '),*x[1:6]] for x in raw if '09:15'<=x[0][11:16]<'15:30'])
+    updated=time.time()
+   if not rows:raise ValueError()
+  tick=ticks([symbol])['ticks'].get(symbol)
+  stamp=None
+  if tick and 0<=time.time()-tick[1]/1000<45:
+   p,ts=tick
+   t=dt.datetime.fromtimestamp(ts/1000,ist)
+   start=(t-dt.timedelta(minutes=t.minute%5)).strftime('%Y-%m-%d %H:%M')
+   if '09:15'<=start[11:]<'15:30' and start>=rows[-1][0]:
+    stamp=t.strftime('%H:%M:%S')
+    if start>rows[-1][0]:rows.append([start,p,p,p,p,None])
+    else:
+     a=rows[-1]
+     a[2]=max(a[2],p);a[3]=min(a[3],p);a[4]=p
+  intraday_cache[symbol]=(updated,rows)
+  return aggregate(rows,minutes),stamp

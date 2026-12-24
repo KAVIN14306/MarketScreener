@@ -15,3 +15,12 @@ class Studies(unittest.TestCase):
     json.dumps(out,allow_nan=False)
   self.assertAlmostEqual(studio.studies(rows,['SMA:3'])[0][2][2],sum(r[4] for r in rows[:3])/3,5)
   with self.assertRaises(ValueError):studio.studies(rows,['SMA:0'])
+
+class Intervals(unittest.TestCase):
+ def test_session_alignment(self):
+  rows=[['2026-12-23 09:15',100,105,95,102,30],['2026-12-23 09:25',102,108,101,107,70],['2026-12-23 09:30',107,109,105,106,40],['2026-12-23 15:30',10,10,10,10,1],['2026-12-24 09:15',110,111,110,111,None]]
+  r=studio.aggregate(rows,15)
+  self.assertEqual(len(r),3)
+  self.assertEqual(r[0],['2026-12-23 09:15',100,108,95,107,100])
+  self.assertEqual(len(studio.aggregate(rows,60)),2)
+  self.assertRaises(ValueError,studio.aggregate,rows,7)

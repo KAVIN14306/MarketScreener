@@ -1,12 +1,12 @@
 async function chartStudio(){
- $('body').innerHTML=`<section class=hero><div class=row><input id=csSymbol aria-label="NSE symbol" value="RELIANCE" style="width:145px"><button id=csLoad>Load chart</button><select id=csSpan><option>60</option><option selected>120</option><option>250</option><option>500</option></select> daily bars <button id=csBack>← Earlier</button><button id=csNext>Later →</button><button id=csNow>Latest</button><b class=push id=csInfo></b></div><p id=csStatus></p></section>
+ $('body').innerHTML=`<section class=hero><div class=row><input id=csSymbol aria-label="NSE symbol" value="RELIANCE" style="width:145px"><button id=csLoad>Load chart</button><select aria-label="Timeframe" id=csFrame><option value=0>Daily</option><option value=5>5 min</option><option value=15>15 min</option><option value=30>30 min</option><option value=60>1 hour</option></select><select id=csSpan><option>60</option><option selected>120</option><option>250</option><option>500</option></select> bars <button id=csBack>← Earlier</button><button id=csNext>Later →</button><button id=csNow>Latest</button><b class=push id=csInfo></b></div><p id=csStatus></p></section>
  <section><div class=row><input id=csSearch placeholder="Find indicator or pattern"><select id=csMenu style="max-width:265px"></select><label>Period <input id=csPeriod type=number min=2 max=250 style="width:75px"></label><button id=csAdd>Add study</button><small id=csCount></small></div><p id=csChips></p>
  <div class=row id=csBar></div><p id=csQuote></p><div id=csPlot style="position:relative;background:#101d32;border-radius:12px;overflow:hidden;color:#edf6ff;touch-action:none;cursor:crosshair"></div><p id=csHint>Drag on the price chart to draw. Drawings are saved by symbol in this browser.</p></section><section id=csSeason></section>`
  const host=$('csPlot'),colors=['#37debf','#ffbb55','#97baff','#e997fc','#f98299']
- let data,symbol='',names=['EMA:20','RSI:14'],offset=0,version=0,tool='Inspect',marks=[],drag=null,coords
+ let frame=0,timer,data,symbol='',names=['EMA:20','RSI:14'],offset=0,version=0,tool='Inspect',marks=[],drag=null,coords
  const tools=['Inspect','Trend','Horizontal','Vertical','Rectangle','Fibonacci','Channel','Measure','Arrow','Freehand','Text']
  $('csBar').innerHTML=tools.map(t=>'<button>'+t+'</button>').join('')+'<input type=color id=csInk aria-label="Drawing colour" value="#ffd064"><input id=csNote placeholder="Text label" style="width:112px"><button>Undo</button><button>Clear</button>'
- function save(){localStorage.setItem('orbit.lines.'+symbol,JSON.stringify(marks));render()}
+ function save(){localStorage.setItem('orbit.lines.'+(symbol+(frame?'.'+frame:'')),JSON.stringify(marks));render()}
  $('csBar').onclick=e=>{
   if(e.target.tagName!=='BUTTON')return
   const t=e.target.textContent
@@ -30,21 +30,40 @@ async function chartStudio(){
   $('csPeriod').disabled=p==null;$('csPeriod').value=p??''
  }
  $('csSearch').oninput=()=>{if(data)menu()}
- async function load(s,list){
+ async function load(s,list,poll=false){
+  clearTimeout(timer)
+  const tf=val('csFrame')
+  if(poll&&drag){schedule();return}
   const id=++version
-  $('csStatus').textContent='Loading daily history and studies…'
+  if(!poll)$('csStatus').textContent='Loading history and studies…'
   try{
-   const d=await api('/studio?s='+encodeURIComponent(s)+'&ind='+encodeURIComponent(list.join(',')))
-   if(id!==version||!host.isConnected)return
-   if(symbol!==s){offset=0;marks=JSON.parse(localStorage.getItem('orbit.lines.'+s)||'[]')}
+   const fetchBars=()=>api('/studio?s='+encodeURIComponent(s)+'&frame='+tf+'&ind='+encodeURIComponent(list.join(',')))
+   let d
+   try{d=await fetchBars()}catch(e){
+    if(!tf||poll)throw e
+    await new Promise(resolve=>setTimeout(resolve,2000))
+    if(id!==version||!host.isConnected)return
+    d=await fetchBars()
+   }
+   if(id!==version||!host.isConnected||drag)return
+   if(symbol!==s||frame!==tf){frame=tf;offset=0;marks=JSON.parse(localStorage.getItem('orbit.lines.'+s+(tf?'.'+tf:''))||'[]')}
    symbol=s;data=d;names=list;drag=null
    $('csStatus').textContent=s+' · Yahoo Finance NSE daily OHLCV · '+d.rows[0][0]+' — '+d.rows.at(-1)[0]+' · Latest session may be incomplete'
+   if(tf)$('csStatus').textContent=s+' / Angel One / '+tf+'m IST / '+(d.stamp?'Live tick '+d.stamp:'Last candle '+d.rows.at(-1)[0]+' (no fresh tick)')+' / Sampled ticks, volume from broker bars'+(d.skipped.length?' / Unavailable: '+d.skipped.join(', '):'')
    $('csCount').textContent=Object.keys(d.library).length+' studies incl. patterns · up to 5'
    $('csChips').innerHTML=names.map(n=>'<button>'+n+' ×</button>').join(' ')
    Array.from($('csChips').children).forEach((b,i)=>b.onclick=()=>load(symbol,names.filter((_,j)=>i!==j)))
-   menu();render();season()
-  }catch{if(host.isConnected&&id===version)$('csStatus').textContent='Could not load '+s+'. Check symbol, period and history length. Previous chart retained.'}
+   if(!poll)menu()
+   render()
+   $('csSeason').hidden=!!tf
+   if(!tf)season()
+  }catch{if(host.isConnected&&id===version){$('csFrame').value=frame;$('csStatus').textContent='Could not load '+s+'. Check symbol, period and history length. Previous chart retained.'}}
+  finally{if(id===version)schedule()}
  }
+ function schedule(){
+  if(frame&&host.isConnected)timer=setTimeout(()=>{if(host.isConnected)load(symbol,names,true)},5000)
+ }
+ $('csFrame').onchange=()=>load(symbol||$('csSymbol').value,names)
  $('csAdd').onclick=()=>{
   if(!data)return
   const k=$('csMenu').value,p=$('csPeriod'),n=k+(p.disabled?'':':'+p.value)
@@ -75,7 +94,7 @@ async function chartStudio(){
    let p=lo+(hi-lo)*i/5
    svg+=line(0,y(p),1100,y(p),'#283a53')+label(1106,y(p)+4,money(p))
    let j=Math.floor(i*(n-1)/5)
-   svg+=label(Math.max(3,x(j)-36),432,r[j][0])
+   svg+=label(Math.max(3,x(j)-36),432,frame?r[j][0].slice(5):r[j][0])
   }
   r.forEach(([,o,h,l,c],i)=>{
    const ink=c>=o?'#30d9b0':'#fa758b'
