@@ -1,4 +1,5 @@
 from market import *
+import strike_oi,exchange_changes
 import scheduled,oi_history,intraday_oi,seasonal
 import annual,derivatives,minute_archive,clearing
 import automation,research as datasets,alerts_tg
@@ -57,7 +58,7 @@ def research(s,kind):
 class Handler(BaseHTTPRequestHandler):
  def do_POST(self):
   host=self.headers.get('Host')
-  if self.path not in ('/study','/scans','/rules','/paper-derivatives','/margin','/settlement','/backfill') or host not in ('127.0.0.1:8765','localhost:8765') or self.headers.get('Origin')!='http://'+host or self.headers.get('Content-Type')!='application/json':return self.send_error(403)
+  if self.path not in ('/strike-request','/study','/scans','/rules','/paper-derivatives','/margin','/settlement','/backfill') or host not in ('127.0.0.1:8765','localhost:8765') or self.headers.get('Origin')!='http://'+host or self.headers.get('Content-Type')!='application/json':return self.send_error(403)
   try:
    n=int(self.headers['Content-Length'])
    if not 0<n<8192:raise ValueError()
@@ -77,6 +78,7 @@ class Handler(BaseHTTPRequestHandler):
      derivatives.action(payload)
      data=derivatives.snapshot()
     except Exception:return self.send_error(400)
+   elif self.path=='/strike-request':data=json.dumps(strike_oi.enqueue(payload['s'],payload['expiry'])).encode()
    elif self.path=='/study':
     import studies
     data=json.dumps(studies.run(payload),allow_nan=False).encode()
@@ -90,7 +92,10 @@ class Handler(BaseHTTPRequestHandler):
   q=parse_qs(u.query);s=q.get('s',[''])[0]
   mime='application/json'
   try:
-   if name=='/season-grid':data=json.dumps(seasonal.report(s,int(q['years'][0]),int(q['month'][0])),allow_nan=False).encode()
+   if name=='/strike-history':data=json.dumps(strike_oi.history(s,q['expiry'][0],q.get('date',[''])[0],q.get('sample',[''])[0],q.get('base',['close'])[0]),allow_nan=False).encode()
+   elif name=='/strike-list':data=json.dumps(strike_oi.menu()).encode()
+   elif name=='/exchange-changes':data=json.dumps(exchange_changes.history(s)).encode()
+   elif name=='/season-grid':data=json.dumps(seasonal.report(s,int(q['years'][0]),int(q['month'][0])),allow_nan=False).encode()
    elif name=='/oi-market':data=json.dumps(intraday_oi.history(q.get('date',[''])[0],s,q.get('base',['previous'])[0])).encode()
    elif name=='/scans':data=scheduled.api()
    elif name=='/contract-oi':data=json.dumps(oi_history.intraday(s,*[q[k][0] for k in ('expiry','date','strike','kind','frame')])).encode()
@@ -134,7 +139,7 @@ class Handler(BaseHTTPRequestHandler):
    elif name=='/quotes':
     d=json.loads(path.read_bytes())
     data=json.dumps({a[0]:[a[1],a[10]] for a in d['rows'] if a[11]=='Angel One'}).encode()
-   elif name in ('/','/wide.js','/studio.js','/portfolio.js','/radar.js','/derivatives.js','/clearing.js','/plus.js','/pulse.js','/strategy.js','/bots.js','/insights.js','/research.js','/index.html','/app.js','/pro.js','/quotes.js'):
+   elif name in ('/','/strikes.js','/wide.js','/studio.js','/portfolio.js','/radar.js','/derivatives.js','/clearing.js','/plus.js','/pulse.js','/strategy.js','/bots.js','/insights.js','/research.js','/index.html','/app.js','/pro.js','/quotes.js'):
     f=root/('index.html' if name=='/' else name[1:])
     data=f.read_bytes();mime='text/html' if f.suffix=='.html' else 'text/javascript'
    else:return self.send_error(404)
@@ -144,6 +149,8 @@ class Handler(BaseHTTPRequestHandler):
   self.send_response(200);self.send_header('Content-Type',mime+'; charset=utf-8');self.send_header('Cache-Control','no-store');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
 if __name__=='__main__':
  srv=ThreadingHTTPServer(('127.0.0.1',8765),Handler)
+ threading.Thread(target=strike_oi.run,daemon=True).start()
+ threading.Thread(target=exchange_changes.run,daemon=True).start()
  threading.Thread(target=intraday_oi.run,daemon=True).start()
  threading.Thread(target=seasonal.run,daemon=True).start()
  threading.Thread(target=scheduled.run,daemon=True).start()

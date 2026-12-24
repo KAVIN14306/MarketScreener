@@ -152,3 +152,9 @@ Use Seasonality for completed-month returns from NSE equity reports. Month-end f
 Relative seasonality separately uses Chart Studio daily closes via Yahoo Finance. Stock and benchmark must share both month-end dates. The current partial month is excluded. Relative performance is the difference in percentage points. This source may have fewer observations than the NSE archive.
 
 Run python -m unittest test_wide and node test_wide.js for the additional checks.
+
+### All strikes OI and surveillance changes
+
+All strikes OI collects listed CE and PE quotes in batches of up to 50 per expiry during market hours. The server rotates front expiries, prioritises NIFTY and BANKNIFTY and accepts a queue of up to 12 requests. The queue lasts only while the server runs. Collection time depends on symbol size, broker response and rate limits. The page shows quote timestamps and coverage. Select a strike to inspect its timeline. Missing quotes do not count as zero. Chain PCR and max pain require complete coverage. Prior close uses the latest earlier local NSE report, identified by its date. First and previous snapshot comparisons skip unchanged feed timestamps.
+
+Surveillance compares consecutive available reports. Ban dates are exchange trade dates. ASM and GSM history starts with local dated observations. A change in surveillance code appears as removal and addition. An absent report is not an empty list.

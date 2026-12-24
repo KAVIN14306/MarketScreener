@@ -1,0 +1,173 @@
+"""Per-expiry, all-strike chain snapshots with individual quote timestamps."""
+from intraday_oi import now,master,cache,save,angel
+import datetime as dt,time,json,threading,re,math
+from collections import defaultdict
+
+def catalog(records,day):
+ out=defaultdict(lambda:defaultdict(dict))
+ dates={}
+ for x in records:
+  if x['exch_seg']!='NFO' or x['instrumenttype'] not in ('OPTIDX','OPTSTK') or 'NSETEST' in x['name']:continue
+  side=x['symbol'][-2:]
+  if side not in ('CE','PE'):continue
+  e=x['expiry']
+  if e not in dates:dates[e]=dt.datetime.strptime(e,'%d%b%Y').date().isoformat()
+  if dates[e]>=str(day):out[x['name']][dates[e]][x['token']]=[float(x['strike'])/100,side]
+ return out
+
+def capture(s,e,chain):
+ start=now()
+ quotes={}
+ ids=sorted(chain,key=lambda t:chain[t])
+ for i in range(0,len(ids),50):
+  if now().strftime('%H:%M')>'15:30':break
+  time.sleep(1.65)
+  d=angel.call('get_market_quote',mode='FULL',exchange='NFO',symboltoken=','.join(ids[i:i+50]))
+  err=str(d.get('error','')).lower()
+  if any(x in err for x in ('403','429','rate limit','too many')):raise BlockingIOError()
+  for q in (d.get('data') or {}).get('fetched',[]):
+   try:
+    t=dt.datetime.strptime(q['exchFeedTime'],'%d-%b-%Y %H:%M:%S')
+    if t.date()!=start.date() or not '09:15'<=str(t.time())[:5]<='15:30':continue
+    v=int(q['opnInterest']);p=float(q['ltp'])
+    if v>=0 and math.isfinite(p) and p>=0:quotes[str(q['symbolToken'])]=[v,p,str(t.time())]
+   except (ValueError,KeyError,TypeError):continue
+ rows=[[*chain[k],*quotes.get(k,[None]*3)] for k in ids]
+ if quotes:save('strikeoi_'+s+'_'+e+'_'+start.strftime('%Y%m%d_%H%M%S.json'),dict(start=str(start)[:19],end=str(now())[:19],rows=rows))
+ return len(quotes)
+
+def sweep():
+ book=catalog(master(),now().date())
+ priority=['NIFTY','BANKNIFTY','FINNIFTY','MIDCPNIFTY','RELIANCE','HDFCBANK','SBIN','INFY']
+ order=sorted(book,key=lambda s:priority.index(s) if s in priority else len(priority))
+ for i,s in enumerate(order):
+  if now().strftime('%H:%M')>'15:29':break
+  e=min(book[s]);chain=book[s][e]
+  n=capture(s,e,chain)
+  if i<6 or i%20==0:print(s,e,n,len(chain),flush=True)
+
+if __name__=='__main__':sweep()
+
+from functools import lru_cache
+from collections import deque
+import csv,io,zipfile
+from breadth import pain
+
+pending=deque()
+mutex=threading.Lock()
+state={'current':None,'status':'Waiting'}
+@lru_cache(maxsize=1)
+def books(day):return catalog(master(),day)
+def listed():
+ book=books(now().date())
+ return {s:sorted(data) for s,data in book.items()}
+
+def enqueue(s,e):
+ if e not in books(now().date()).get(s,{}):raise ValueError()
+ with mutex:
+  if (s,e) not in pending and state['current']!=[s,e]:
+   if len(pending)>=12:raise ValueError()
+   pending.append((s,e))
+ return dict(state,queue=list(pending))
+
+def run():
+ tasks=deque();session=None;due={}
+ while True:
+  t=now()
+  if t.weekday()>4 or not '09:15'<=t.strftime('%H:%M')<'15:30':
+   state.update(status='Outside collection hours',current=None)
+   time.sleep(30);continue
+  try:
+   book=books(t.date())
+   if session!=t.date():
+    session=t.date();tasks.clear();due.clear()
+   if not tasks:
+    latest={}
+    for f in cache.glob('strikeoi_*_'+t.strftime('%Y%m%d')+'_??????.json'):
+     name,exp,_,stamp=f.stem.split('_')[1:]
+     latest[name,exp]=max(stamp,latest.get((name,exp),''))
+    tasks.extend(sorted(((s,min(book[s])) for s in book),key=lambda pair:(latest.get(pair,''),pair[0])))
+   with mutex:
+    requested=bool(pending)
+    if requested:s,e=pending.popleft()
+    else:
+     priority=next((x for x in ('NIFTY','BANKNIFTY') if x in book and time.time()>=due.get(x,0)),None)
+     if priority:s,e=priority,min(book[priority])
+     else:s,e=tasks.popleft()
+   if e not in book.get(s,{}):continue
+   if s in ('NIFTY','BANKNIFTY') and e==min(book[s]):
+    if not requested and time.time()<due.get(s,0):continue
+    due[s]=time.time()+300
+   state.update(status='Collecting',current=[s,e])
+   capture(s,e,book[s][e])
+   state.update(status='Ready',current=None)
+  except BlockingIOError:
+   state.update(status='Broker unavailable · cooling down',current=None)
+   time.sleep(600)
+  except Exception:
+   state.update(status='Quote unavailable',current=None)
+   time.sleep(15)
+
+@lru_cache(maxsize=5)
+def settlement(file):
+ out={}
+ with zipfile.ZipFile(file) as z,z.open(z.namelist()[0]) as raw:
+  for r in csv.DictReader(io.TextIOWrapper(raw,encoding='utf-8-sig')):
+   if r['OptnTp'] not in ('CE','PE') or r['TradDt'].replace('-','')!=file.name:continue
+   try:out[(r['TckrSymb'],r['XpryDt'],float(r['StrkPric']),r['OptnTp'])]=int(r['OpnIntrst'])
+   except ValueError:continue
+ return out
+
+def prior(s,e,day):
+ for f in sorted(cache.glob('20??????'),reverse=True):
+  if not f.name.isdigit() or f.name>=day:continue
+  try:
+   data=settlement(f)
+   if data:return f.name,{(k,t):v for (a,b,k,t),v in data.items() if (a,b)==(s,e)}
+  except Exception:continue
+ return None,{}
+
+def calculate(rows,reference):
+ strikes={};totals=[0,0];count=0
+ for k,t,v,p,stamp in rows:
+  old=reference.get((k,t))
+  prev=old[0] if old else None
+  diff=v-prev if v!=None and prev!=None and (not old[1] or stamp>old[1]) else None
+  strikes.setdefault(k,[None,None])[int(t=='PE')]=[v,diff,p,stamp,prev]
+  if v!=None:
+   count+=1
+   totals[int(t=='PE')]+=v
+ full=count==len(rows) and count>0
+ mp=pain({k:[x[0] if x else 0 for x in pair] for k,pair in strikes.items()}) if full else None
+ return dict(rows=[[k,*(a or [None]*5),*(b or [None]*5)] for k,(a,b) in sorted(strikes.items())],calls=totals[0],puts=totals[1],received=count,total=len(rows),maxPain=mp,pcr=round(totals[1]/totals[0],3) if full and totals[0] else None)
+
+def history(s,e,day='',sample='',base='close'):
+ if not re.fullmatch('[A-Z0-9&-]{1,25}',s) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}',e):raise ValueError()
+ files=sorted(cache.glob('strikeoi_'+s+'_'+e+'_????????_??????.json'))
+ days=sorted({f.stem.split('_')[-2] for f in files},reverse=True)
+ date=day or (days[0] if days else now().strftime('%Y%m%d'))
+ files=[f for f in files if f.stem.split('_')[-2]==date]
+ snapshots=[json.loads(f.read_bytes()) for f in files]
+ times=[d['end'][11:] for d in snapshots]
+ info=dict(days=days,times=times,date=date,state=dict(state),queue=list(pending),listed=len(books(now().date()).get(s,{}).get(e,{})))
+ if not times:return info
+ idx=times.index(sample) if sample else len(times)-1
+ d=snapshots[idx];ref={};label=None
+ if base=='close':
+  label,values=prior(s,e,date)
+  ref={key:(v,None) for key,v in values.items()}
+ elif idx:
+  previous=snapshots[0 if base=='first' else idx-1]
+  label=previous['end']
+  ref={(k,t):(v,stamp) for k,t,v,p,stamp in previous['rows']}
+ return dict(info,**calculate(d['rows'],ref),start=d['start'],end=d['end'],baseline=label,trace=[[[k,t,v] for k,t,v,p,stamp in x['rows']] for x in snapshots[:idx+1]])
+
+def menu():
+ book=listed()
+ coverage={}
+ for f in sorted(cache.glob('strikeoi_*.json')):
+  s,e,d,t=f.stem.split('_')[1:]
+  if s not in book:book[s]=[]
+  if e not in book[s]:book[s].append(e)
+  coverage.setdefault(s,{})[e]=d
+ return dict(book=book,coverage=coverage)

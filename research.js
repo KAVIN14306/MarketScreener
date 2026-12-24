@@ -79,6 +79,12 @@ async function fundamentals(){
 async function surveillance(k){
  $('body').innerHTML='<section><div class=row>'+['Ban','ASM','GSM'].map(v=>btn(v==='Ban'?'F&O ban':v,"surveillance('"+v+"')",k===v)).join(' ')+'<input id=regQuery placeholder="Filter securities"></div><div id=regs>Checking NSE report…</div></section>'
  let el=$('regs')
+ el.insertAdjacentHTML('afterend','<details><summary>Membership changes · saved reports</summary><div id=regHistory></div></details>')
+ const log=$('regHistory')
+ api('/exchange-changes?s='+k).then(x=>{
+  if(!log.isConnected)return
+  log.innerHTML='<p>'+x.dates.length+' reports · '+(k==='Ban'?'NSE ban trade dates':'Local observation dates, compared by symbol and surveillance code')+'. Changes compare consecutive available reports. Missing dates may hide intermediate changes.</p>'+(x.dates.length<2?'Waiting for a second dated report.':dataTable(['Observed','Compared with','Symbol','Code','Change'],x.events))+dataTable(['Date','Records'],x.dates)
+ }).catch(()=>log.textContent='History unavailable.')
  try{
  let {data,ts}=await api('/research?s='+k)
  if(!el.isConnected)return
