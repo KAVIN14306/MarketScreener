@@ -34,13 +34,16 @@ function archiveLab(){
    CE <select id=ace></select> PE <select id=ape></select>
    <input type=time id=aentry value=09:30> to <input type=time id=aexit value=15:15>
    ${field('acost','Fees ₹',0)+field('astop','Stop ₹',0)+field('atarget','Target ₹',0)}
-   <button id=atest>Run test</button></div><p>One lot each at minute closes IST. Fees per round trip. Zero disables exits. Skips sessions with gaps before exit. No slippage or margin model.</p><div id=atestout></div>
+   <button id=atest>Run test</button></div>
+   <details><summary>Supplement missing test minutes · licensed CSV</summary>
+   <p>Use Minute replay library format. Existing broker bars take priority. CSV prices checked against daily NSE range. Verify lot size independently for absent sessions. Applies to this test panel only. Rechecking the archive clears the import.</p>
+   <input type=file multiple accept=".csv" id=suppCsv><button id=suppClear>Clear CSV</button><p id=suppInfo></p></details><p>One lot each at minute closes IST. Fees per round trip. Zero disables exits. Skips sessions with gaps before exit. No slippage or margin model.</p><div id=atestout></div>
    <div class=row><select id=afilter><option>All</option><option>Zero bars</option><option>Short records</option><option>375 bars</option></select>
    <button id=acsv>Export under 375 · CSV</button><button id=adaily>Export all · CSV</button> <select id=arAction><option>Minute replay</option><option>5 min OI</option><option>1 min OI</option></select> Select a row</div><div id=contractView></div><div id=alist></div>`)
    for(const kind of ['CE','PE']){
     const sel=$('a'+kind.toLowerCase())
-    for(const k of new Set(rows.filter(r=>r[2]===kind&&r[3]).map(r=>r[1]).sort((a,b)=>a-b)))sel.add(new Option(k,k))
-    if(sel.length)sel.value=rows.filter(r=>r[2]===kind&&r[3]).sort((a,b)=>b[6]-a[6])[0][1]
+    for(const k of new Set(rows.filter(r=>r[2]===kind).map(r=>r[1]).sort((a,b)=>a-b)))sel.add(new Option(k,k))
+    if(sel.length)sel.value=rows.filter(r=>r[2]===kind).sort((a,b)=>b[6]-a[6])[0][1]
    }
    $('adaily').onclick=$('acsv').onclick=e=>{
     const all=e.target.id==='adaily'
@@ -71,7 +74,29 @@ function archiveLab(){
     })
    }
    $('afilter').onchange()
+   let imported=new Map()
+   const importField=$('suppCsv'),info=$('suppInfo')
+   $('suppClear').onclick=()=>{imported=new Map();info.textContent='Broker only';importField.value=''}
+   importField.onchange=async()=>{
+    const next=new Map(),files=[...importField.files]
+    imported=new Map()
+    try{
+     if(files.reduce((n,f)=>n+f.size,0)>25*1024*1024)throw Error('Limit 25 MB per selection')
+     for(const file of files){
+      for(const item of readMinuteBundle(await file.text())){
+       if(item.symbol!==s||item.expiry!==expiry)continue
+       const ref=rows.find(r=>r[0]===item.date&&r[1]===item.strike&&r[2]===item.type)
+       if(!ref)continue
+       if(next.has(item.id))throw Error('Duplicate session across files')
+       supplementDay({},item,ref)
+       next.set(item.id,item)
+      }
+     }
+     imported=next;info.textContent=next.size+' matching CSV sessions available to the paired test.'
+    }catch(err){info.textContent=err.message+' · using broker only'}
+   }
    $('atest').onclick=async e=>{
+    const source=imported
     const out=$('atestout'),strikes=[$('ace').value,$('ape').value],start=$('aentry').value,end=$('aexit').value
     const params=['aside','acost','astop','atarget'].map(id=>Number($(id).value))
     if(!start||!end||start>=end||strikes.includes('')||params.slice(1).some(n=>n<0||!Number.isFinite(n)))return out.textContent='Check strikes, times and costs.'
@@ -81,17 +106,21 @@ function archiveLab(){
      if(!out.isConnected)return
      out.textContent='Checking '+date
      try{
-      const legs=await Promise.all(['CE','PE'].map((kind,i)=>{
+      const legs=await Promise.all(['CE','PE'].map(async(kind,i)=>{
        const strike=strikes[i]
-       if(!rows.some(r=>r[0]===date&&r[1]===+strike&&r[2]===kind&&r[3]))return {}
-       return api('/minute-day?'+new URLSearchParams({s,expiry,strike,kind,date}))
+       const ref=rows.find(r=>r[0]===date&&r[1]===+strike&&r[2]===kind)
+       if(!ref)return {}
+       const item=source.get([s,expiry,strike,kind,date].join('|'))
+       const broker=ref[3]?await api('/minute-day?'+new URLSearchParams({s,expiry,strike,kind,date})):{}
+       if(ref[3]&&!broker.rows)throw Error('Broker data unavailable')
+       return supplementDay(broker,item,ref)
       }))
       const result=pairedDay(...legs,start,end,...params)
       if(!result){skip++;continue}
-      total+=result[4];results.push([date,...result.slice(0,4),money(result[4])])
+      total+=result[4];results.push([date,...result.slice(0,4),money(result[4]),legs.reduce((n,l)=>n+(l.added||0),0)])
      }catch{skip++}
     }
-    out.innerHTML=pulseCards([['Net ₹',results.length?money(total):'—'],['Tested',results.length],['Skipped',skip]])+dataTable(['Date','Entry','Exit','IST','Reason','Net ₹'],results)
+    out.innerHTML=pulseCards([['Net ₹',results.length?money(total):'—'],['Tested',results.length],['Skipped',skip]])+dataTable(['Date','Entry','Exit','IST','Reason','Net ₹','CSV bars added to day'],results)
     e.target.disabled=false
    }
   }catch{panel.textContent='Check the expired contract and date range (up to 93 days).'}
@@ -157,6 +186,7 @@ function ruleScanner(){
  <div class=row><input style="flex:1;min-width:260px" id=rules><input type=date id=ruleDay title="Leave empty for latest"><button id=runRules>Scan</button><button id=saveRules>Save locally</button></div>
  <p>Price, change %, delivery %, volume, RV (relative volume), week, month, quarter (%), RS, RSI, breakout, breakdown, stage 2. Latest only · ROE, ROCE, debt (D/E), revenue and profit growth. Missing values excluded for requested metrics.</p>
  <div class=row id=examples></div></section><section id=ruleRows></section>`
+ studyPanel()
  scheduledPanel()
  const out=$('ruleRows'),input=$('rules')
  input.value=localStorage.orbitRule||'RS above 70 and RSI >= 55 and RV above 1'
@@ -306,4 +336,102 @@ function oiPanel(){
  }
  sel.onchange=$('oiLoad').onclick=load
  load()
+}
+function studyPanel(){
+ $('ruleRows').insertAdjacentHTML('beforebegin',`<section><h3>Signal history · NSE equity</h3>
+ <div class=row><select id=studyMode><option value=rule>Backtest rule above</option><option value=entry>Stage 2 entries</option><option value=candle>Stage 2 + candle</option><option value=up>RSI crosses up</option><option value=down>RSI crosses down</option></select>
+ ${field('studyThreshold','RSI level',30)} ${field('studyN','Sessions (1–60)',21)}
+ Hold <select id=studyHold><option>1</option><option selected>5</option><option>10</option><option>21</option></select> sessions
+ ${field('studyCost','Round trip bps',20)}<button id=studyRun>Run study</button></div>
+ <p>Use the date above for the final signal day within the last 65 cached sessions. Later prices are used only for outcomes. Technical rules only. Entry at next open, exit at holding period close. Signals can overlap. Unadjusted prices. High and low are reference levels, not simulated orders.</p>
+ <div id=studyOut></div></section>`)
+ $('studyRun').onclick=async e=>{
+  const out=$('studyOut'),btn=e.target
+  const d={rule:$('rules').value,mode:$('studyMode').value,end:$('ruleDay').value,sessions:val('studyN'),hold:val('studyHold'),threshold:val('studyThreshold'),cost:val('studyCost')}
+  btn.disabled=true
+  out.textContent='Computing signals from cached daily closes. First run can take several minutes…'
+  try{
+   if(d.mode==='rule')parseOrbitRule(d.rule,true)
+   const r=await fetch('/study',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)})
+   if(!r.ok)throw Error('Check the rule, session range, costs and date.')
+   const a=await r.json()
+   out.innerHTML='<h3>'+safeText(d.mode==='rule'?d.rule:({up:'RSI up '+d.threshold,down:'RSI down '+d.threshold,entry:'Stage 2 entries',candle:'Stage 2 + candle'})[d.mode])+' · '+d.hold+' sessions · '+d.cost+' bps</h3>'+pulseCards([['Signals',a.signals],['Completed',a.completed],['Missing / pending',a.skipped],['Mean net %',a.mean],['Win %',a.win]])+
+   '<details><summary>Daily results</summary>'+dataTable(['Signal date','Hits','Completed','Mean net %'],a.days)+'</details><p>Latest '+a.rows.length+' signals · returns are per observation, not portfolio returns.</p>'+
+   dataTable(['Signal date','Symbol','Close','Candle','Stage 2','RS','Prior RSI','RSI','High','Low','Entry','Exit','Net %'],a.rows)
+  }catch(err){out.textContent=err.message}
+  finally{btn.disabled=false}
+ }
+}
+function weightedPair(a,b){
+ function values(rows){
+  let date='',sum=0,vol=0
+  const m=new Map()
+  for(const [ts,,h,l,c,v] of rows){
+   if(ts.slice(0,10)!==date){date=ts.slice(0,10);sum=vol=0}
+   if([h,l,c,v].every(Number.isFinite)&&v>0){sum+=v*(h+l+c)/3;vol+=v}
+   if(vol)m.set(ts,sum/vol)
+  }
+  return m
+ }
+ const left=values(a),right=values(b)
+ return combinedBars(a,b).map(([t,c])=>[t,c,left.has(t)&&right.has(t)?left.get(t)+right.get(t):null])
+}
+function premiumPlot(a,b){
+ const data=weightedPair(a,b),dates=[...new Set(data.map(r=>r[0].slice(0,10)))].reverse()
+ if(!dates.length)return '<p>No paired closes.</p>'
+ return dates.map((d,i)=>{
+  const rows=data.filter(r=>r[0].startsWith(d))
+  const values=rows.flatMap(r=>r.slice(1)).filter(Number.isFinite),min=Math.min(...values),max=Math.max(...values)
+  function line(k,color){
+   let last=-2
+   const path=rows.map(([ts,...r])=>{
+    if(r[k]==null)return ''
+    const t=Number(ts.slice(11,13))*60+Number(ts.slice(14,16))-555
+    const cmd=t===last+5?'L':'M'
+    last=t
+    return cmd+(t*1.8)+' '+(155-140*(r[k]-min)/(max-min||1))
+   }).join(' ')
+   return '<path d="'+path+'" fill="none" stroke="'+color+'" stroke-width="2"/>'
+  }
+  return '<details '+(!i?'open':'')+'><summary>'+safeText(d)+' · '+rows.length+' pairs · ₹'+money(rows.at(-1)[1])+'</summary><p><b style="color:#00a57c">Premium</b> / <b style="color:#d68719">VWAP estimate</b> · sum of each leg’s volume-weighted typical bar price, reset daily. Gaps left blank.</p><svg viewBox="0 0 740 180">'+line(0,'#00a57c')+line(1,'#d68719')+'<g fill="currentColor" font-size="12"><text x="677" y="18">'+money(max)+'</text><text x="677" y="155">'+money(min)+'</text><text x="0" y="174">09:15</text><text x="630" y="174">15:25</text></g></svg>'+dataTable(['IST','Combined','Est. VWAP'],rows.map(([t,c,v])=>[t.slice(-5),money(c),money(v)]))+'</details>'
+ }).join('')
+}
+function minuteWindows(rows){
+ const observed=new Set(rows.map(r=>r[0].slice(-5)))
+ const stamp=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')
+ const gaps=[]
+ let start=null
+ for(let t=555;t<=930;t++){
+  if(t<930&&!observed.has(stamp(t))){
+   if(start===null)start=t
+  }else if(start!==null){
+   gaps.push([stamp(start),stamp(t-1),t-start])
+   start=null
+  }
+ }
+ return gaps
+}
+function replayCandles(rows){
+ const min=Math.min(...rows.map(r=>r[3])),max=Math.max(...rows.map(r=>r[2]))
+ const y=p=>12+156*(max-p)/(max-min||1)
+ let svg='<svg viewBox="0 0 840 200" role="img" aria-label="Minute candles, IST. Missing minutes blank.">'
+ for(const [ts,o,h,l,c] of rows){
+  const t=ts.slice(-5),x=4+2*(Number(t.slice(0,2))*60+Number(t.slice(3))-555)
+  const color=c>=o?'#00a57c':'#e64b66'
+  svg+='<g stroke="'+color+'"><title>'+safeText(t+' O '+o+' H '+h+' L '+l+' C '+c)+'</title><path d="M'+x+' '+y(h)+'V'+y(l)+'"/><path stroke-width="1.75" stroke-linecap="round" d="M'+x+' '+y(o)+'V'+y(c)+'"/></g>'
+ }
+ return svg+'<g fill="currentColor" font-size="13"><text x="760" y="16">'+money(max)+'</text><text x="760" y="168">'+money(min)+'</text><text x="3" y="191">09:15</text><text x="350" y="191">12:15</text><text x="710" y="191">15:29</text></g></svg>'
+}
+function supplementDay(broker,item,reference){
+ if(!item)return broker
+ if(broker.lot&&broker.lot!==item.lot)throw Error('Lot mismatch')
+ if(item.date!==reference[0]||item.strike!==reference[1]||item.type!==reference[2])throw Error('Session mismatch')
+ const byTime=new Map((broker.rows||[]).map(x=>[x[0],x]))
+ let added=0
+ for(const bar of item.rows){
+  if(byTime.has(bar[0]))continue
+  if(bar[2]>reference[9]+0.011||bar[3]<reference[10]-0.011)throw Error('CSV outside NSE daily range')
+  byTime.set(bar[0],bar);added++
+ }
+ return {lot:item.lot,rows:[...byTime.values()].sort((a,b)=>a[0].localeCompare(b[0])),added}
 }

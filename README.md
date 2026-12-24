@@ -130,3 +130,11 @@ Rule scanner can schedule up to 12 rules against the latest published NSE equity
 
 Archive lab exports daily OHLC, volume, OI and OI change alongside broker minute counts. Compare volume as a diagnostic only. Daily reports cannot reconstruct missing intraday trades. The optional audit_minutes.py script compares the NIFTY December 22 audit with the earlier local coverage_dec22.csv and writes reconciled_dec22.csv under cache.
 In Archive lab choose 1 min OI or 5 min OI and select a contract row. Orbit looks up its NSE session token and requests available Angel One OI. Broker samples are cached separately from price bars.
+
+### Signal history and archive quality
+
+Rule scanner → Signal history tests technical rules or one of four studies over up to 60 recent NSE sessions. The end date selects the last signal date within the latest 65 sessions. A Stage 2 entry requires a previous negative state. The Stage 2 candle study checks for a hammer, bullish engulfing or bullish 55-session breakout. RSI crossings compare adjacent sessions. Each outcome uses the next session open and the selected holding session close less round-trip basis points. Raw prices are unadjusted. Missing fills and pending exits are excluded. Individual signals may overlap. Summaries cover all observations, the table shows the latest 2,000.
+
+Option chain → 5-minute straddle displays daily combined premiums and the sum of both legs' volume-weighted typical bar prices. This estimate uses available bars and resets each day. Minute replay shows unobserved minutes on the time axis and lists gaps. An absent minute can mean no trades.
+
+Archive lab → Supplement missing test minutes accepts the Minute replay library CSV format, up to 25 MB total. Supplements are ephemeral and matched by symbol, expiry, strike, option type and session. Broker bars win overlaps. The import rejects out-of-range prices and checks available broker lot sizes. CSV-only lots must be independently verified. This does not change the server archive or coverage report.

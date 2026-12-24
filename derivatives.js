@@ -143,11 +143,13 @@ function minuteDesk(seed){
   let i=0,open=null,net=0,events=[]
   panel.innerHTML=`<div class=row><button id=mrPlay>Play</button><button id=mrStep>Next minute</button><button id=mrReset>Restart</button><select id=mrSpeed><option value=1000>1×</option><option value=250>4×</option><option value=100>10×</option></select><input id=mrRange aria-label="Replay bar" type=range min=0 max=${rows.length-1} value=0 style="flex:1"></div><p id=mrBar></p><div style="max-width:800px" id=mrChart></div><div class=row>${field('mrLots','Lots',1)}${field('mrCost','Round trip ₹',0)}<button id=mrBuy>Long</button><button id=mrSell>Short</button><button id=mrExit>Exit</button></div><p>Simulated fills use the next recorded open. Seeking or restarting clears practice trades. Any position left at the last bar is marked at its close.</p><div id=mrBook></div>`
   const chartBox=$('mrChart')
+  const gaps=minuteWindows(rows)
+  if(gaps.length)chartBox.insertAdjacentHTML('afterend','<details><summary>'+gaps.length+' gaps · '+(375-rows.length)+' unobserved minutes (includes possible no-trade periods)</summary>'+dataTable(['From IST','Through IST','Minutes'],gaps)+'</details>')
   function draw(){
    const [time,o,h,l,c,v]=rows[i],last=i===rows.length-1
    $('mrRange').value=i
    $('mrBar').textContent=time+' IST · O '+money(o)+' H '+money(h)+' L '+money(l)+' C '+money(c)+' Vol '+num(v)
-   chartBox.innerHTML=i?chart(rows.slice(0,i+1).map(r=>r[4]),true):'<p>Press Play or Next minute to reveal the price path.</p>'
+   chartBox.innerHTML=replayCandles(rows.slice(0,i+1))
    $('mrSell').disabled=$('mrBuy').disabled=!!open||last
    $('mrExit').disabled=!open||last
    $('mrStep').disabled=$('mrPlay').disabled=last

@@ -57,7 +57,7 @@ def research(s,kind):
 class Handler(BaseHTTPRequestHandler):
  def do_POST(self):
   host=self.headers.get('Host')
-  if self.path not in ('/scans','/rules','/paper-derivatives','/margin','/settlement','/backfill') or host not in ('127.0.0.1:8765','localhost:8765') or self.headers.get('Origin')!='http://'+host or self.headers.get('Content-Type')!='application/json':return self.send_error(403)
+  if self.path not in ('/study','/scans','/rules','/paper-derivatives','/margin','/settlement','/backfill') or host not in ('127.0.0.1:8765','localhost:8765') or self.headers.get('Origin')!='http://'+host or self.headers.get('Content-Type')!='application/json':return self.send_error(403)
   try:
    n=int(self.headers['Content-Length'])
    if not 0<n<8192:raise ValueError()
@@ -77,6 +77,9 @@ class Handler(BaseHTTPRequestHandler):
      derivatives.action(payload)
      data=derivatives.snapshot()
     except Exception:return self.send_error(400)
+   elif self.path=='/study':
+    import studies
+    data=json.dumps(studies.run(payload),allow_nan=False).encode()
    elif self.path=='/scans':data=scheduled.api(payload)
    else:data=automation.api(payload)
   except (ValueError,KeyError,TypeError,AttributeError,OverflowError):return self.send_error(400)

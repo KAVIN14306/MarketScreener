@@ -166,7 +166,7 @@ function strikeView(c){
     const b=await api('/replay?s='+encodeURIComponent(PE.token))
     const rows=combinedBars(a,b)
     if(rows.length<2)throw Error()
-    target.innerHTML='<p>'+safeText(rows[0][0])+' — '+safeText(rows.at(-1)[0])+' IST · '+rows.length+' matched closes · latest ₹'+money(rows.at(-1)[1])+'</p>'+chart(rows.map(r=>r[1]),true)
+    target.innerHTML='<p>'+safeText(rows[0][0])+' — '+safeText(rows.at(-1)[0])+' IST · '+rows.length+' matched closes · latest ₹'+money(rows.at(-1)[1])+'</p>'+premiumPlot(a,b)
    }catch{target.textContent='Insufficient matching candles or broker unavailable.'}
    finally{e.target.disabled=false}
   }
