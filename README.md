@@ -121,3 +121,12 @@ Select a call and put to test one lot of each at minute closes. The test require
 Market history includes daily NIFTY regimes, India VIX, NSE participant contracts and Stage 2 transitions. Market lab shows rotation from 21 and 63 session index ratios. Rule scanner accepts conditions such as "RS above 70 and RSI >= 55" or "ROE >= 15 and debt below 1". Historical scans exclude current annual metrics. The saved expression stays in this browser.
 
 Run python -m unittest test_plus and node test_plus.js for the archive and research tests.
+
+### Continuous daily OI and scheduled rules
+
+Open Market history and choose all expiries, nearest expiry or a dated series. The server checks the last 45 calendar days hourly and retains older local snapshots. Each close aggregates NSE F&O open interest and reported changes across all strikes, including contracts with outstanding interest and no volume. The nearest expiry switches without adjustment. PCR divides put OI by call OI. Missing weekdays include market holidays. A line connects observed values only. This is daily history.
+
+Rule scanner can schedule up to 12 rules against the latest published NSE equity close. Leave the scope blank for the whole universe or use up to 200 comma-separated symbols. The server runs scans every 15, 30, 60 or 240 minutes even with the browser closed. The interval controls polling of daily data. Each rule retains its first baseline and subsequent changes, up to 25 events. Missing annual metrics exclude those stocks. Updated filings and data availability can change membership. Run & enable resumes a paused rule. All scan results stay on this machine.
+
+Archive lab exports daily OHLC, volume, OI and OI change alongside broker minute counts. Compare volume as a diagnostic only. Daily reports cannot reconstruct missing intraday trades. The optional audit_minutes.py script compares the NIFTY December 22 audit with the earlier local coverage_dec22.csv and writes reconciled_dec22.csv under cache.
+In Archive lab choose 1 min OI or 5 min OI and select a contract row. Orbit looks up its NSE session token and requests available Angel One OI. Broker samples are cached separately from price bars.

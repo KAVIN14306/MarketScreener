@@ -20,7 +20,8 @@ def coverage(symbol,expiry,start,end):
   for r in items:
    try:bars=fetch(r,offline=True).get('rows',[])
    except Exception:bars=[]
-   rows.append([str(day),float(r['StrkPric']),r['OptnTp'],len(bars),bars[0][0][-5:] if bars else None,bars[-1][0][-5:] if bars else None,int(float(r['TtlTradgVol']))])
+   stats=[float(r[k]) if r[k] else None for k in ('OpnPric','HghPric','LwPric','ClsPric','OpnIntrst','ChngInOpnIntrst')]
+   rows.append([str(day),float(r['StrkPric']),r['OptnTp'],len(bars),bars[0][0][-5:] if bars else None,bars[-1][0][-5:] if bars else None,int(float(r['TtlTradgVol'])),sum(x[5] for x in bars) if bars else None,*stats])
  return dict(rows=sorted(rows),unreadable=unreadable)
 
 def participant(day,kind):

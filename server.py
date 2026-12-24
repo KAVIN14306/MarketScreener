@@ -1,4 +1,5 @@
 from market import *
+import scheduled,oi_history
 import annual,derivatives,minute_archive,clearing
 import automation,research as datasets,alerts_tg
 from stream import stream,ticks,flows
@@ -56,7 +57,7 @@ def research(s,kind):
 class Handler(BaseHTTPRequestHandler):
  def do_POST(self):
   host=self.headers.get('Host')
-  if self.path not in ('/rules','/paper-derivatives','/margin','/settlement','/backfill') or host not in ('127.0.0.1:8765','localhost:8765') or self.headers.get('Origin')!='http://'+host or self.headers.get('Content-Type')!='application/json':return self.send_error(403)
+  if self.path not in ('/scans','/rules','/paper-derivatives','/margin','/settlement','/backfill') or host not in ('127.0.0.1:8765','localhost:8765') or self.headers.get('Origin')!='http://'+host or self.headers.get('Content-Type')!='application/json':return self.send_error(403)
   try:
    n=int(self.headers['Content-Length'])
    if not 0<n<8192:raise ValueError()
@@ -76,6 +77,7 @@ class Handler(BaseHTTPRequestHandler):
      derivatives.action(payload)
      data=derivatives.snapshot()
     except Exception:return self.send_error(400)
+   elif self.path=='/scans':data=scheduled.api(payload)
    else:data=automation.api(payload)
   except (ValueError,KeyError,TypeError,AttributeError,OverflowError):return self.send_error(400)
   self.send_response(200);self.send_header('Content-Type','application/json');self.end_headers();self.wfile.write(data)
@@ -85,7 +87,10 @@ class Handler(BaseHTTPRequestHandler):
   q=parse_qs(u.query);s=q.get('s',[''])[0]
   mime='application/json'
   try:
-   if name in ('/coverage','/participants','/regimes'):
+   if name=='/scans':data=scheduled.api()
+   elif name=='/contract-oi':data=json.dumps(oi_history.intraday(s,*[q[k][0] for k in ('expiry','date','strike','kind','frame')])).encode()
+   elif name=='/oi-history':data=json.dumps(oi_history.series(s,q.get('expiry',[''])[0])).encode()
+   elif name in ('/coverage','/participants','/regimes'):
     import lab_plus
     if name=='/coverage':result=lab_plus.coverage(s,q['expiry'][0],q['start'][0],q['end'][0])
     elif name=='/participants':result=lab_plus.flows(s)
@@ -134,6 +139,8 @@ class Handler(BaseHTTPRequestHandler):
   self.send_response(200);self.send_header('Content-Type',mime+'; charset=utf-8');self.send_header('Cache-Control','no-store');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
 if __name__=='__main__':
  srv=ThreadingHTTPServer(('127.0.0.1',8765),Handler)
+ threading.Thread(target=scheduled.run,daemon=True).start()
+ threading.Thread(target=oi_history.run,daemon=True).start()
  threading.Thread(target=derivatives.run,daemon=True).start()
  threading.Thread(target=annual.update,daemon=True).start()
  threading.Thread(target=alerts_tg.notify,daemon=True).start()
