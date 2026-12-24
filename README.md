@@ -220,3 +220,7 @@ Scanners > Intraday compares each matching quote against the previous available 
 In Archive lab, select a date card to filter contract rows. Export summary reports broker coverage. Match saved CSV library reads the current browser's Orbit minute library. It uses only supplemental positive-volume minutes for matching partial sessions, checks lot size, NSE daily bounds and the session execution limit, and leaves broker files intact. Matching replaces the active test supplement when it finds additional bars. CSV provenance remains the user's responsibility. Tests use all selected archive dates even when the table has a day filter.
 
 Minute replay highlights observed times on a 375-minute strip. Selecting a recorded minute restarts practice from that point. Jumping to an absent minute leaves practice positions unchanged. Export practice trades saves the current simulation.
+
+## Multi-leg performance report
+
+Archive lab shows a running net P&L curve and end-of-session drawdown from the prior peak including a zero starting balance. Profit factor divides positive daily net totals by the absolute value of negative daily totals. It is undefined without a losing day. Month, weekday and expiry splits include only tested days. Skips do not count as flat days. Daily results and breakdowns export separately. Intraday losses may exceed end-of-session drawdown.

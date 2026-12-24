@@ -574,6 +574,7 @@ function multiPanel(panel,s,expiry,rows,imported){
   const nets=daily.map(r=>r[2]),head=['Day','Leg','Type','Strike','Signed qty','In IST','Entry','Out IST','Exit','Reason','Charges','Net ₹']
   out.innerHTML=pulseCards([['Net ₹',nets.length?money(nets.reduce((a,b)=>a+b,0)):'—'],['Winning days',nets.length?(100*nets.filter(v=>v>0).length/nets.length).toFixed(1)+'%':'—'],['Worst day ₹',nets.length?money(Math.min(...nets)):'—'],['Skipped',skips.length]])+dataTable(['Day','Trades','Net ₹'],daily)+(skips.length?dataTable(['Skipped day','Reason'],skips):'')+'<button>Export trades</button>'+dataTable(head,trades)
   out.querySelector('button').onclick=()=>wideCSV('orbit-trades',head,trades)
+  performancePanel(out,daily,expiry)
  }
 }
 
@@ -631,4 +632,56 @@ function verifiedSupplement(item,ref,broker){
  const candidate={...item,rows:fresh}
  supplementDay(broker,candidate,ref)
  return candidate
+}
+
+function performanceStats(days,expiry){
+ const round=n=>Math.round(n*100)/100
+ let sum=0,peak=0,drawdown=0,positive=0,negative=0,win=0,loss=0,best=0,worst=0
+ const curve=[],groups=new Map()
+ for(const [date,count,pnl] of days){
+  sum=round(sum+pnl);peak=Math.max(peak,sum)
+  const dip=round(peak-sum)
+  drawdown=Math.max(drawdown,dip)
+  curve.push([date,count,pnl,sum,dip])
+  positive+=Math.max(0,pnl);negative+=Math.max(0,-pnl)
+  win=pnl>0?win+1:0;loss=pnl<0?loss+1:0
+  best=Math.max(best,win);worst=Math.max(worst,loss)
+  const weekday=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][new Date(date+'T00:00:00Z').getUTCDay()]
+  for(const [category,key] of [['Month',date.slice(0,7)],['Weekday',weekday],['Expiry',date===expiry?'Expiry day':'Other days']]){
+   const row=groups.get(key)||[category,key,0,0,0,0]
+   row[2]++;row[3]+=count;row[4]+=Number(pnl>0);row[5]=round(row[5]+pnl)
+   groups.set(key,row)
+  }
+ }
+ return {curve,drawdown,best,worst,factor:negative?round(positive/negative):null,groups:[...groups.values()]}
+}
+function performancePanel(out,daily,expiry){
+ if(!daily.length)return
+ const report=performanceStats(daily,expiry)
+ const panel=document.createElement('section')
+ panel.className='performance'
+ const head=['Group','Period','Days','Trades','Winning days','Net ₹']
+ const pathHead=['Session','Trades','Net ₹','Running ₹','Drawdown ₹']
+ panel.innerHTML='<div class=row><h2>Strategy performance</h2><button class=push>Export daily results</button></div>'+
+ pulseCards([['Profit factor',report.factor??'—'],['Max drawdown ₹',money(report.drawdown)],['Longest winning run',report.best],['Longest losing run',report.worst]])+
+ '<div class=row><select aria-label="Chart metric"><option>Running P&amp;L</option><option>Drawdown</option></select><span>₹ · end of each tested session</span></div><div class=equityPlot></div><p>Profit factor uses positive and negative daily net results. No losing days gives an undefined ratio. Skipped days are excluded. Flat days break streaks.</p>'+
+ '<div class=row><h3>Performance by period</h3><button class=push>Export breakdown</button></div>'+dataTable(head,report.groups)+
+ '<details><summary>Daily drawdown ledger</summary>'+dataTable(pathHead,report.curve)+'</details>'
+ out.prepend(panel)
+ const [csv,group]=panel.querySelectorAll('button')
+ csv.onclick=()=>wideCSV('orbit-equity',pathHead,report.curve)
+ group.onclick=()=>wideCSV('orbit-breakdown',head,report.groups)
+ const select=panel.querySelector('select')
+ function plot(){
+  const risk=select.selectedIndex===1
+  const values=[0,...report.curve.map(r=>risk?-r[4]:r[3])]
+  const lo=Math.min(...values),hi=Math.max(...values),range=hi-lo||1
+  const x=i=>85+610*i/(values.length-1),y=v=>24+150*(hi-v)/range
+  const points=values.map((v,i)=>x(i)+','+y(v)).join(' ')
+  const color=risk?'#ff997e':'#51e4bf'
+  const labels=[...new Set([0,lo,hi])].map(v=>'<text x="75" y="'+(y(v)+4)+'" text-anchor="end">'+money(v)+'</text>').join('')
+  const markers=values.map((v,i)=>'<circle cx="'+x(i)+'" cy="'+y(v)+'" r="4" fill="'+color+'"><title>'+(i?report.curve[i-1][0]:'Start')+' · ₹'+money(v)+'</title></circle>').join('')
+  panel.querySelector('.equityPlot').innerHTML='<svg role="img" aria-label="Daily strategy results" viewBox="0 0 730 210"><g fill="#dce8ff" font-size="13">'+labels+'<text x="85" y="199">Start</text><text x="695" y="199" text-anchor="end">'+daily.at(-1)[0]+'</text></g><path d="M85 '+y(0)+' H695" stroke="#7090ac" stroke-dasharray="5 4"/><polygon points="85,'+y(0)+' '+points+' 695,'+y(0)+'" fill="'+color+'" opacity=".12"/><polyline points="'+points+'" fill="none" stroke="'+color+'" stroke-width="3"/>'+markers+'</svg>'
+ }
+ select.onchange=plot;plot()
 }

@@ -61,6 +61,11 @@ header>select option{background:#19304c;color:white}
 #mrStrip i{flex:1}#mrStrip .recorded{background:#148c82;cursor:pointer}
 #mrStrip .recorded:hover,#mrStrip .current{background:#ffbf52;box-shadow:0 0 0 2px #ffbf52;z-index:1}
 #mrNote,#libMatch{font-size:13px}#mrBar{font-variant-numeric:tabular-nums}
+#multiOut .performance{margin:18px 0;padding:18px;border-radius:18px}
+.performance .row{margin:12px 0}
+.equityPlot{background:linear-gradient(115deg,#102139,#0e3e4a);border-radius:14px;overflow:auto}
+.equityPlot svg{display:block;width:100%;max-height:310px;min-width:460px}
+.performance details{padding:14px 0;cursor:pointer}
 </style>
 <header><strong><i>◉</i> Orbit</strong><div class=toolBox><input id=toolFinder type=search placeholder="Find a tool   Ctrl K" aria-label="Find a tool" autocomplete=off><div id=toolHits hidden></div></div><button id=palette>Dark mode</button><nav id=nav></nav><input class=push id=q type=search placeholder="Search stocks  /" aria-label="Search stocks"></header>
 <main><div id=alarm role=status class=up></div><div class=row><h1 id=title>Market pulse</h1><span class=push id=stamp>Loading daily history…</span></div><div id=cards class=grid></div><div id=body></div><footer id=foot></footer></main><dialog id=detail></dialog>
