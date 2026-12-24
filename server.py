@@ -1,5 +1,5 @@
 from market import *
-import option_samples,valuation,strike_oi,exchange_changes
+import nse_indices,option_samples,valuation,strike_oi,exchange_changes
 import scheduled,oi_history,intraday_oi,seasonal
 import annual,derivatives,minute_archive,clearing
 import automation,research as datasets,alerts_tg
@@ -93,7 +93,8 @@ class Handler(BaseHTTPRequestHandler):
   q=parse_qs(u.query);s=q.get('s',[''])[0]
   mime='application/json'
   try:
-   if name=='/oi5-progress':data=json.dumps(option_samples.progress()).encode()
+   if name=='/nse-indices':data=json.dumps(nse_indices.snapshot(),allow_nan=False).encode()
+   elif name=='/oi5-progress':data=json.dumps(option_samples.progress()).encode()
    elif name=='/oi5-series':data=json.dumps(option_samples.series(q['date'][0],s,q['expiry'][0],q['strike'][0])).encode()
    elif name=='/valuation':data=json.dumps(valuation.read(),allow_nan=False).encode()
    elif name=='/strike-history':data=json.dumps(strike_oi.history(s,q['expiry'][0],q.get('date',[''])[0],q.get('sample',[''])[0],q.get('base',['close'])[0]),allow_nan=False).encode()

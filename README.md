@@ -170,3 +170,9 @@ All strikes OI → NSE closing chain reads the dated NSE derivatives bhavcopy. O
 The historical batch runs as a separate local process while the computer is awake. It reads target symbols from the dated local oi_reconciliation.csv, identifies tokens in that same NSE session and collects strikes in rounds near the observed futures price first. It saves each nonempty series locally and skips saved contracts on reruns. The dashboard reports progress and can stop the job. A broker limit or interrupted process may leave a partial archive. No fills are invented.
 
 Nifty valuation reads daily NSE index history in 12-month pages through the configured Bhavcopy feed. A historical end date restricts the percentile window. Only positive observed values are counted and the percentile measures the share strictly below the latest observed ratio in that window.
+
+### Index directory and five-minute coverage
+
+Open Chart Studio and expand NSE index directory to sort by daily change, name, P/E or dividend yield, filter by name and export CSV. Select a row for historical daily candles, drawings and indicators. Only valid published OHLC rows are charted. Index series with only closing values can appear in the directory without a candle chart.
+
+All strikes OI → saved five-minute observations shows file-based coverage separately from the number of requests checked. A symbol counts as covered when at least one strike has one observation. Expand the table and export CSV to see the breakdown. The 75-sample column counts regular-session series without interpolating gaps. A successfully checked contract can have no returned series.

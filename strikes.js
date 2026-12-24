@@ -20,7 +20,27 @@ function strikePage(){
   try{
    const q=await api('/oi5-progress')
    if(!q.day)return
+   const wasOpen=job.querySelector('details')?.open
    job.innerHTML='<p>Historical OI · '+safeText(q.day)+' · '+safeText(q.status)+' · '+q.checked+' / '+q.total+' contracts checked · '+q.saved+' with data · '+q.symbols.length+' / '+q.target+' symbols with at least one series · '+safeText(q.updated)+' IST</p><progress style="width:100%" value="'+q.checked+'" max="'+q.total+'"></progress>'
+   if(q.coverage){
+    const box=document.createElement('details')
+    box.open=!!wasOpen
+    const header=['Symbol','Expiry','Listed','With samples','Observations','75 samples','CE series','PE series']
+    const rows=q.coverage.map(r=>[...r,r[3]-r[6]])
+    box.innerHTML='<summary>'+num(q.bars)+' saved five-minute observations · coverage by underlying</summary><p>One available series is enough to count a symbol. A 75-sample series spans the regular session. Click a symbol for its closing chain.</p>'+dataTable(header,rows)
+    const b=document.createElement('button')
+    b.textContent='Export historical coverage'
+    b.onclick=()=>wideCSV('Orbit-5min-'+q.day,header,rows)
+    box.append(b)
+    box.onclick=e=>{
+     const tr=e.target.closest('tbody tr')
+     if(!tr||!menu)return
+     const [s,expiry]=rows[tr.sectionRowIndex]
+     sym.value=s;fill(exp,menu.book[s]||[expiry],expiry);$('skBase').value='settlement'
+     fill(day,[q.day],q.day,'Latest day');time.value='';selected=null;load()
+    }
+    job.append(box)
+   }
    if(q.status==='Running'){
     const btn=document.createElement('button');btn.textContent='Stop historical download'
     btn.onclick=async()=>{

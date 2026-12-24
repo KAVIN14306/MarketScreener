@@ -1,5 +1,6 @@
 async function chartStudio(){
  $('body').innerHTML=`<section class=hero><div class=row><select id=csIndex aria-label="Index shortcut"><option value="">Index chart</option><option>NIFTY50</option><option>BANKNIFTY</option><option>INDIAVIX</option></select><input id=csSymbol aria-label="NSE symbol" value="RELIANCE" style="width:145px"><button id=csLoad>Load chart</button><select aria-label="Timeframe" id=csFrame><option value=0>Daily</option><option value=5>5 min</option><option value=15>15 min</option><option value=30>30 min</option><option value=60>1 hour</option></select><select id=csSpan><option>60</option><option selected>120</option><option>250</option><option>500</option></select> bars <button id=csBack>← Earlier</button><button id=csNext>Later →</button><button id=csNow>Latest</button><b class=push id=csInfo></b></div><p id=csStatus></p></section>
+ <section><details><summary id=csCatalogLabel>NSE index directory · daily</summary><div class=row><input id=csIndexFilter placeholder="Find index"><select id=csIndexRank><option>Change %</option><option>Name</option><option>P/E</option><option>Dividend yield</option></select><button id=csIndexCsv>CSV</button></div><p id=csIndexNote></p><div id=csDirectory></div></details></section>
  <section><div class=row><input id=csSearch placeholder="Find indicator or pattern"><select id=csMenu style="max-width:265px"></select><label>Period <input id=csPeriod type=number min=2 max=250 style="width:75px"></label><button id=csAdd>Add study</button><small id=csCount></small></div><p id=csChips></p>
  <div class=row id=csBar></div><p id=csQuote></p><div id=csPlot style="position:relative;background:#101d32;border-radius:12px;overflow:hidden;color:#edf6ff;touch-action:none;cursor:crosshair"></div><p id=csHint>Drag on the price chart to draw. Drawings are saved by symbol in this browser.</p></section><section id=csSeason></section>`
  const host=$('csPlot'),colors=['#37debf','#ffbb55','#97baff','#e997fc','#f98299']
@@ -49,6 +50,7 @@ async function chartStudio(){
    if(symbol!==s||frame!==tf){frame=tf;offset=0;marks=JSON.parse(localStorage.getItem('orbit.lines.'+s+(tf?'.'+tf:''))||'[]')}
    symbol=s;data=d;names=list;drag=null
    $('csStatus').textContent=s+' · Yahoo Finance NSE daily OHLCV · '+d.rows[0][0]+' — '+d.rows.at(-1)[0]+' · Latest session may be incomplete'
+   if(s.startsWith('INDEX/'))$('csStatus').textContent=s.slice(6)+' · NSE Bhavcopy daily · '+d.rows[0][0]+' to '+d.rows.at(-1)[0]+(d.skipped.length?' · Missing studies '+d.skipped.join(', '):'')
    if(tf)$('csStatus').textContent=s+' / Angel One / '+tf+'m IST / '+(d.stamp?'Live tick '+d.stamp:'Last candle '+d.rows.at(-1)[0]+' (no fresh tick)')+' / Sampled ticks, volume from broker bars'+(d.skipped.length?' / Unavailable: '+d.skipped.join(', '):'')
    $('csCount').textContent=Object.keys(d.library).length+' studies incl. patterns · up to 5'
    $('csChips').innerHTML=names.map(n=>'<button>'+n+' ×</button>').join(' ')
@@ -63,7 +65,10 @@ async function chartStudio(){
  function schedule(){
   if(frame&&host.isConnected)timer=setTimeout(()=>{if(host.isConnected)load(symbol,names,true)},5000)
  }
- $('csFrame').onchange=()=>load(symbol||$('csSymbol').value,names)
+ $('csFrame').onchange=()=>{
+  if(symbol.startsWith('INDEX/')){$('csFrame').value='0';$('csStatus').textContent='Index directory charts use daily NSE bars. Use the index shortcuts for supported intraday charts.';return}
+  load(symbol||$('csSymbol').value,names)
+ }
  $('csAdd').onclick=()=>{
   if(!data)return
   const k=$('csMenu').value,p=$('csPeriod'),n=k+(p.disabled?'':':'+p.value)
@@ -175,5 +180,29 @@ async function chartStudio(){
   const row=(name,a)=>'<tr><th>'+name+'</th>'+a.map(cell).join('')+'</tr>'
   $('csSeason').innerHTML='<h2>'+safeText(symbol)+' · Monthly seasonality</h2><p>Monthly close vs previous month’s close. * Current year. Current month through latest bar. Summary excludes current month and missing values. Price returns exclude dividends.</p><div class=scroll><table><tr><th>Year</th>'+months.map(m=>'<th>'+m+'</th>').join('')+'</tr>'+row('Mean',complete.map(a=>a.length?avg(a):null))+row('Positive',complete.map(a=>a.length?100*a.filter(v=>v>0).length/a.length:null))+'<tr><th>Samples</th>'+complete.map(a=>'<td>'+a.length+'</td>').join('')+'</tr>'+grid.map(([yr,a])=>row(yr===current.slice(0,4)?yr+' *':yr,a)).join('')+'</table></div>'
  }
+ const directory=$('csDirectory')
+ api('/nse-indices').then(d=>{
+  if(!directory.isConnected)return
+  const head=['Index','Close','Change %','P/E','P/B','Yield %','Turnover Cr']
+  let filtered=[]
+  $('csCatalogLabel').textContent='NSE index directory · '+d.rows.length+' indices · '+d.date
+  function display(){
+   const q=$('csIndexFilter').value.trim().toUpperCase(),k=[2,0,3,5][$('csIndexRank').selectedIndex]
+   filtered=d.rows.filter(r=>r[0].toUpperCase().includes(q)).sort((a,b)=>k?(b[k]??-Infinity)-(a[k]??-Infinity):a[0].localeCompare(b[0]))
+   $('csIndexNote').textContent=filtered.length+' results · select an index to chart available daily OHLC. Close-only series cannot produce candles.'
+   directory.innerHTML=dataTable(head,filtered)
+  }
+  directory.onclick=e=>{
+   const tr=e.target.closest('tbody tr')
+   if(!tr)return
+   $('csFrame').value='0';$('csIndex').value=''
+   $('csSymbol').value='INDEX/'+filtered[tr.sectionRowIndex][0].toUpperCase()
+   $('csLoad').click()
+   directory.closest('details').open=false
+  }
+  $('csIndexFilter').oninput=$('csIndexRank').onchange=display
+  $('csIndexCsv').onclick=()=>wideCSV('Orbit-indices-'+d.date,head,filtered)
+  display()
+ }).catch(()=>{if(directory.isConnected)directory.textContent='Index directory unavailable.'})
  await load('RELIANCE',names)
 }

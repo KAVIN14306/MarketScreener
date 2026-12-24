@@ -87,6 +87,12 @@ def progress():
  f=max(cache.glob('oi5status_????????.json'),default=None)
  if not f:return {}
  d=json.loads(f.read_bytes())
+ if (cache/'oi_reconciliation.csv').exists():
+  rows=coverage(d['day'])
+  d['coverage']=rows
+  d['symbols']=[x[0] for x in rows if x[3]]
+  d['saved']=sum(x[3] for x in rows)
+  d['bars']=sum(x[4] for x in rows)
  if d['status']=='Running' and time.time()-f.stat().st_mtime>180:d['status']='No recent update'
  return d
 
@@ -94,3 +100,21 @@ def stop(day):
  if not isinstance(day,str) or not day.isdigit() or len(day)!=8:raise ValueError()
  (cache/('oi5stop_'+day)).touch()
  return dict(status='Stop requested')
+def coverage(day):
+ mapped=tokens(day)
+ with (cache/'oi_reconciliation.csv').open() as f:
+  targets={r['Symbol']:r['Expiry'] for r in csv.DictReader(f) if r['Report date']==day and r['Intraday status']=='No sample'}
+ counts={s:[s,e,0,0,0,0,0] for s,e in targets.items()}
+ present={f.stem.split('_')[-1]:f for f in cache.glob('oi5_'+day+'_*.json')}
+ for (s,e,k,t),token in mapped.items():
+  if targets.get(s)!=e:continue
+  row=counts[s];row[2]+=1
+  if token in present:
+   n=sample_count(present[token])
+   if n:
+    row[3]+=1;row[4]+=n;row[5]+=int(n==75);row[6]+=int(t=='CE')
+ return sorted(counts.values())
+
+@lru_cache(maxsize=8000)
+def sample_count(path):
+ return len(json.loads(path.read_bytes()))

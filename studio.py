@@ -60,6 +60,15 @@ def studies(rows,names):
 def studio(symbol,query,frame=0):
  names=query.split(',') if query else []
  if len(names)>5:raise ValueError()
+ if symbol.startswith('INDEX/'):
+  if frame:raise ValueError()
+  from nse_indices import chart
+  bars=chart(symbol[6:])
+  results=[];skipped=[]
+  for name in names:
+   try:results.extend(studies(bars,[name]))
+   except (TypeError,ValueError):skipped.append(name)
+  return dict(rows=bars,library=library,studies=results,seasons=seasons(bars),skipped=skipped)
  if frame:
   rows,stamp=intraday(symbol,frame)
   out=[];skipped=[]
