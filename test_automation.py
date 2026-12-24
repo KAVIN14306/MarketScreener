@@ -33,4 +33,21 @@ class Rules(unittest.TestCase):
   self.r.update(loss=2)
   self.tick(99,0);self.tick(100,1);self.tick(98,2)
   self.assertEqual(a.book['events'][0]['reason'],'Daily loss cap')
+ def advanced(self,kind):
+  self.r.update(kind=kind,interval=1,fastN=2,slowN=3,rsiN=2,minRSI=50,hold=2,startAt=930,endAt=1500)
+ def test_channel(self):
+  self.advanced('Channel breakout')
+  for i,p in enumerate([99,99,100,101]):self.tick(p,i*60)
+  self.assertEqual(self.r['entry'],101)
+  self.tick(101,300)
+  self.assertEqual(a.book['events'][0]['reason'],'Time exit')
+ def test_trend(self):
+  self.advanced('Trend + RSI')
+  for i,p in enumerate([102,99,99,103]):self.tick(p,i*60)
+  self.assertEqual(self.r['entry'],103)
+ def test_window(self):
+  self.advanced('Channel breakout')
+  self.r['startAt']=1100
+  for i,p in enumerate([99,99,100,101]):self.tick(p,i*60)
+  self.assertNotIn('entry',self.r)
 if __name__=='__main__':unittest.main()

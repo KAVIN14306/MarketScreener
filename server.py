@@ -66,7 +66,10 @@ class Handler(BaseHTTPRequestHandler):
   q=parse_qs(u.query);s=q.get('s',[''])[0]
   mime='application/json'
   try:
-   if name=='/market':data=path.read_bytes()
+   if name=='/studio':
+    from studio import studio
+    data=json.dumps(studio(s,q.get('ind',[''])[0]),allow_nan=False).encode()
+   elif name=='/market':data=path.read_bytes()
    elif name in ('/actions','/indices','/intraday'):data=json.dumps(research(s,name[1:])).encode()
    elif name=='/report':data=json.dumps(report(s)).encode()
    elif name=='/replay':data=json.dumps(replay(s)).encode()
@@ -85,7 +88,7 @@ class Handler(BaseHTTPRequestHandler):
    elif name=='/quotes':
     d=json.loads(path.read_bytes())
     data=json.dumps({a[0]:[a[1],a[10]] for a in d['rows'] if a[11]=='Angel One'}).encode()
-   elif name in ('/','/bots.js','/insights.js','/research.js','/index.html','/app.js','/pro.js','/quotes.js'):
+   elif name in ('/','/studio.js','/bots.js','/insights.js','/research.js','/index.html','/app.js','/pro.js','/quotes.js'):
     f=root/('index.html' if name=='/' else name[1:])
     data=f.read_bytes();mime='text/html' if f.suffix=='.html' else 'text/javascript'
    else:return self.send_error(404)

@@ -28,7 +28,7 @@ def api(d=None):
     r.pop('last',None)
    else:
     s=d['symbol'];k=d['kind']
-    if s not in tracked or k not in ['Above','Below','Rise %','Fall %','Breakout','Pullback','EMA cross']:raise ValueError()
+    if s not in tracked or k not in ['Above','Below','Rise %','Fall %','Breakout','Pullback','EMA cross','Trend + RSI','Channel breakout']:raise ValueError()
     def number(key,maximum):
      v=float(d[key])
      if not 0<v<=maximum:raise ValueError()
@@ -38,9 +38,31 @@ def api(d=None):
     if k in ('Rise %','Fall %'):
      r['base']=number('base',1e8)
      if k=='Fall %' and r['level']>=100:raise ValueError()
+    if k in ('Trend + RSI','Channel breakout'):
+     for key,maximum in dict(fastN=60,slowN=120,rsiN=60,minRSI=99,interval=15,hold=375,startAt=1519,endAt=1519).items():
+      v=number(key,maximum)
+      if not v.is_integer():raise ValueError()
+      r[key]=int(v)
+     if not (2<=r['fastN']<r['slowN'] and r['rsiN']>=2 and 915<=r['startAt']<r['endAt'] and max(r['startAt']%100,r['endAt']%100)<60):raise ValueError()
     book['rules'][r['id']]=r
    rebuild();persist()
   return json.dumps(book).encode()
+def sample(r,ts,p):
+ bucket=ts//(60000*r['interval'])
+ if r.get('bucket')==bucket:return False
+ r['bucket']=bucket
+ a=r.setdefault('samples',[])
+ a.append(p)
+ n,m,j=r['fastN'],r['slowN'],r['rsiN']
+ del a[:-max(m,j)-2]
+ if len(a)<max(m,j)+1:return False
+ changes=[y-x for x,y in zip(a[-j-1:],a[-j:])]
+ total=sum(map(abs,changes))
+ if not total:return False
+ r['strength']=100*sum(max(0,x) for x in changes)/total
+ if r['strength']<r['minRSI']:return False
+ if r['kind']=='Channel breakout':return p>max(a[-m-1:-1]) and p>sum(a[-n:])/n
+ return sum(a[-n:])/n>sum(a[-m:])/m and sum(a[-n-1:-1])/n<=sum(a[-m-1:-1])/m
 def evaluate(r,ts,p):
  if not r['active'] or ts<r.get('ts',0):return False
  stamp=dt.datetime.fromtimestamp(ts/1000,zone)
@@ -48,7 +70,7 @@ def evaluate(r,ts,p):
  if stamp.weekday()>=5 or not 915<=hour<1530:return False
  day=str(stamp.date())
  if day!=r.get('day'):
-  r.update(day=day,entries=0,daily=0,fast=p,slow=p,bars=0,minute=-1)
+  r.update(day=day,entries=0,daily=0,fast=p,slow=p,bars=0,minute=-1,samples=[])
   r.pop('last',None)
  k=r['kind'];v=r['level'];prev=r.get('last')
  r.update(last=p,ts=ts)
@@ -57,15 +79,17 @@ def evaluate(r,ts,p):
   if (p>=v if k in ('Above','Rise %') else p<=v):
    log(r,ts,p,'Alert triggered');r['active']=False;return True
   return False
+ signal=sample(r,ts,p) if 'interval' in r else False
  if 'entry' in r:
   old=r['peak'];r['peak']=max(old,p)
   gain=(p-r['entry'])*r['qty']
   reason=('Daily loss cap' if r['daily']+gain<=-r['loss'] else 'Stop loss' if p<=r['entry']*(1-r['stop']/100) else 'Profit target' if p>=r['entry']*(1+r['target']/100) else 'Trailing stop' if p<=r['peak']*(1-r['trail']/100) else 'Session exit' if hour>=1520 else None)
+  if not reason and 'hold' in r and ts-r['opened']>=60000*r['hold']:reason='Time exit'
   if reason:
    r['daily']+=gain;r['pnl']+=gain;r['until']=ts+1000*r['cooldown']
    del r['entry'];log(r,ts,p,reason,round(gain,2));return True
   return old!=r['peak']
- cross=False
+ cross=signal and r['startAt']<=hour<r['endAt']
  if k=='EMA cross' and ts//60000!=r['minute']:
   was=r['fast']<=r['slow']
   r['minute']=ts//60000;r['bars']+=1
@@ -73,7 +97,7 @@ def evaluate(r,ts,p):
   cross=r['bars']>=21 and was and r['fast']>r['slow']
  if hour>=1520 or ts<r.get('until',0) or r['daily']<=-r['loss'] or r['entries']>=r['limit']:return False
  if prev!=None and (cross or k=='Breakout' and prev<v<=p or k=='Pullback' and prev>v>=p):
-  r.update(entry=p,peak=p,entries=r['entries']+1);log(r,ts,p,'Paper entry');return True
+  r.update(entry=p,peak=p,opened=ts,entries=r['entries']+1);log(r,ts,p,'Paper entry');return True
  return False
 def accept(s,ts,p):
  if s in symbols:tasks.put((s,ts,p))
