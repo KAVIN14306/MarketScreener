@@ -18,7 +18,7 @@ if __name__=='__main__':
   except Exception as e:print(k,type(e).__name__)
  with concurrent.futures.ThreadPoolExecutor(3) as pool:list(pool.map(check,reports))
 def replay(token):
- if not token.isdigit() or not any(x['token']==token and x['instrumenttype']=='OPTIDX' and x['name'] in ('NIFTY','BANKNIFTY') for x in master()):raise ValueError()
+ if not token.isdigit() or not any(x['token']==token and x['instrumenttype'] in ('OPTIDX','OPTSTK') and x['exch_seg']=='NFO' for x in master()):raise ValueError()
  now=dt.datetime.now(dt.timezone(dt.timedelta(hours=5.5)))
  for days in (7,1):
   result=angel.call('get_candle_data',exchange='NFO',symboltoken=token,interval='FIVE_MINUTE',fromdate=str(now.date()-dt.timedelta(days=days))+' 09:15',todate=now.strftime('%Y-%m-%d %H:%M'))

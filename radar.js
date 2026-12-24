@@ -1,0 +1,267 @@
+let directoryPromise
+function directoryData(){
+ return directoryPromise??=api('/directory').catch(()=>{directoryPromise=null;return {members:{},fo:[]}})
+}
+const radarMap=rows=>Object.fromEntries(rows.map(r=>[r[0],r]))
+const prettyRows=rows=>rows.map(r=>r.map(v=>typeof v==='number'?num(v):v))
+function grade(r){
+ if(!r[16]||r[1]<r[16]*.97||r[9]==null||r[5]==null)return null
+ return Math.round(30*r[9]/100+25*Math.min(1,r[5]/2)+20*(r[13]==='Yes')+15*(r[1]>r[16])+10*(r[19]>r[20]?(r[1]-r[20])/(r[19]-r[20]):0))
+}
+async function radarPage(i){
+ $('body').innerHTML='<section class=hero id=rdHead>Loading market data…</section><div id=rdMain></div>'
+ const box=$('rdMain'),head=$('rdHead')
+ if(i===28)return notesDesk(head,box)
+ try{
+ const [d,dir,m]=await Promise.all([api('/desk?s=equity'),directoryData(),api('/market')])
+ if(!box.isConnected)return
+ const live=radarMap(m.rows),daily=radarMap(d.rows)
+ head.innerHTML='<b>'+pages[i]+'</b> · NSE archive '+d.date+' · Rolling quotes '+pulseTime(m.updated)
+ if(i===25)return listDesk(box,daily,live)
+ if(i===26)return sectorDesk(box,dir,daily,live)
+ if(i===27)return dayDesk(box,dir,live)
+ if(i===23){
+  const prev=d.dates.at(-2)
+  const leaders=d.rows.filter(r=>r[11]==='Breakout').sort((a,b)=>grade(b)-grade(a))
+  const stocks=a=>dataTable(['Stock','Close','Day %','RS','Volume ×','Quality'],prettyRows(a.slice(0,20).map(r=>[r[0],r[1],r[2],r[9],r[5],grade(r)])))
+  box.innerHTML='<div class=pair><section><h2>Global cues</h2><div id=worldRows>Loading…</div><p>Yahoo Finance · local session dates · latest bars can be partial</p></section><section><h2>Market health</h2>'+pulseCards([['Advances',d.rows.filter(r=>r[2]>0).length],['Declines',d.rows.filter(r=>r[2]<0).length],['Stage 2',d.rows.filter(r=>r[13]==='Yes').length],['Breakouts',leaders.length]])+'<p>Based on the last NSE daily archive, including ETFs.</p><div id=rdFlow></div></section></div><div class=pair><section><h2>New Stage 2 entries</h2><div id=newStage>Comparing sessions…</div></section><section><h2>55-session breakouts</h2>'+stocks(leaders)+'</section></div><section><h2>Latest exchange announcements</h2><div id=rdNews>Loading…</div></section>'
+  const fill=(id,path,fn)=>{const el=$(id);api(path).then(x=>el.innerHTML=fn(x)).catch(()=>el.textContent='Feed unavailable')}
+  fill('worldRows','/world',x=>dataTable(['Market','Date','Price','Day %'],prettyRows(x)))
+  fill('newStage','/desk?s=equity:'+prev,x=>{const before=radarMap(x.rows);return stocks(d.rows.filter(r=>r[13]==='Yes'&&before[r[0]]?.[13]==='No').sort((a,b)=>b[9]-a[9]))})
+  fill('rdFlow','/flows',x=>{let day=Object.keys(x).sort((a,b)=>Date.parse(b)-Date.parse(a))[0];return '<p>'+safeText(day)+' · provisional ₹ crore</p>'+pulseCards(['FII/FPI','DII'].map(k=>[k,money(x[day][k][2])]))})
+  fill('rdNews','/report?s=Announcements',x=>dataTable(['Date','Symbol','Subject'],x.rows.slice(0,10).map(r=>r.slice(0,3))))
+  return
+ }
+ const a=await api('/annual')
+ if(!box.isConnected)return
+ const tests={
+ 'Breakout quality':r=>grade(r)!=null,'Above delivery average':r=>r[15]!=null&&r[3]>r[15],
+ 'Momentum acceleration':r=>r[6]>0&&r[7]>0&&r[6]*4>r[7]&&r[5]>1&&r[1]>=.9*r[17]&&r[17]>0,
+ 'Trend template':r=>r[13]==='Yes'&&r[18]>0&&r[1]>=1.3*r[18]&&r[1]>=.75*r[17]&&r[9]>=70,
+ 'Darvas-style breakout':r=>r[11]==='Breakout'&&r[5]>=1.5&&r[13]==='Yes',
+ 'Growth + strength':(r,f)=>f[4]>=20&&f[5]>=25&&f[1]>=15&&r[9]>=80,
+ 'Liquid penny':(r,f)=>r[1]<50&&r[4]>=100000&&f[1]>0&&f[3]!=null&&f[3]<=1,
+ 'Stage + candle':r=>r[13]==='Yes'&&(r[12]==='Hammer'||r[11]==='Breakout'),
+ 'All symbols':()=>true
+ }
+ box.innerHTML='<section><div class=row><select id=rdScan>'+Object.keys(tests).map(n=>'<option>'+n+'</option>').join('')+'</select><input id=rdQuery placeholder="Symbol">'+field('rdRS','Min RS')+field('rdROE','Min ROE %')+field('rdVol','Min volume ×')+field('rdSales','Min sales growth %')+'</div><p>Orbit quality score for stocks at or above 97% of the prior 55-bar high. RS contributes 30 points, volume 25, trend 20, breakout 15 and close location 10. Presets are approximate. Reference high and low use the signal candle. Annual data is latest available.</p><div class=row><b id=rdCount></b><button id=rdPrev>Previous</button><button id=rdNext>Next</button></div><div id=rdRows></div></section>'
+ let offset=0
+ function draw(){
+  const rows=[]
+  for(const r of d.rows){
+   const f=a.rows[r[0]]||[]
+   if(!r[0].includes($('rdQuery').value.toUpperCase())||!tests[$('rdScan').value](r,f))continue
+   if([['rdRS',r[9]],['rdROE',f[1]],['rdVol',r[5]],['rdSales',f[4]]].some(([id,v])=>$(id).value!==''&&(v==null||v<val(id))))continue
+   rows.push([r[0],grade(r),r[1],r[2],r[9],r[5],r[3],r[15],r[13],r[12],r[19],r[20],f[1],f[4],f[5]])
+  }
+  rows.sort((a,b)=>(b[1]??-1)-(a[1]??-1)||b[4]-a[4])
+  $('rdRows').innerHTML=dataTable(['Symbol','Quality','Price','Day %','RS','Vol ×','Delivery %','20D avg','Stage 2','Candle','Bar high','Bar low','ROE %','Sales %','Profit %'],prettyRows(rows.slice(offset,offset+100)))
+  $('rdCount').textContent=rows.length+' matches · page '+(offset/100+1)
+  $('rdPrev').disabled=!offset;$('rdNext').disabled=offset+100>=rows.length
+ }
+ box.oninput=()=>{offset=0;draw()}
+ $('rdPrev').onclick=()=>{offset-=100;draw()};$('rdNext').onclick=()=>{offset+=100;draw()};draw()
+ }catch{if(box.isConnected)head.textContent='Daily data unavailable. Reopen this page to retry.'}
+}
+function sectorDesk(box,dir,daily,live){
+ box.innerHTML='<section><div class=row><select id=sectorIndex><option value=500>Nifty 500</option><option value=50>Nifty 50</option><option value=bank>Nifty Bank</option><option value=fo>F&O stocks</option></select><select id=sectorSort><option>Today</option><option>1 month</option><option>3 months</option><option>6 months</option><option>1 year</option></select></div><p>Equal-weight averages of available returns. Click a sector for constituents. Grey indicates unavailable prices. NSE daily history is unadjusted.</p><div id=sectorTable></div></section><section id=sectorDetail></section>'
+ function draw(){
+  const groups=new Map(),k=$('sectorIndex').value,period=$('sectorSort').selectedIndex
+  for(const s of k==='fo'?dir.fo:Object.keys(dir.members).filter(s=>dir.members[s].slice(1).includes(k))){
+   const group=dir.members[s]?.[0]||'Other',r=daily[s]||[],l=live[s]||[]
+   if(!groups.has(group))groups.set(group,[])
+   groups.get(group).push([s,l[2],r[7],r[8],r[22],r[21],r[13],r[9],r[18],r[17],l[1]])
+  }
+  const summary=[...groups].map(([name,a])=>[name,a.length,...[1,2,3,4,5].map(i=>{const v=a.map(r=>r[i]).filter(Number.isFinite);return v.length?+avg(v).toFixed(2):null})]).sort((a,b)=>(b[period+2]??-Infinity)-(a[period+2]??-Infinity))
+  $('sectorTable').innerHTML=dataTable(['Industry','Count','Day %','1M %','3M %','6M %','1Y %'],prettyRows(summary))
+  function detail(name){
+   const a=groups.get(name)
+   if(!a)return
+   $('sectorDetail').innerHTML='<h2>'+safeText(name)+'</h2><div class=tiles>'+a.map(r=>{let v=r[1+period];return '<button style="background:'+(v==null?'#75829b':v>=0?'#007c64':'#b13657')+';color:white">'+safeText(r[0])+'<br>'+money(v)+'%</button>'}).join('')+'</div>'+dataTable(['Symbol','Day %','1M %','3M %','6M %','1Y %','Stage 2','RS','252 low','252 high','LTP'],prettyRows(a))
+  }
+  $('sectorTable').onclick=e=>{const r=e.target.closest('tbody tr');if(r)detail(r.cells[0].textContent)}
+  detail(summary[0]?.[0])
+ }
+ box.onchange=draw;draw()
+}
+function dayDesk(box,dir,live){
+ box.innerHTML='<section><div class=row><input id=daySearch placeholder="F&O symbol"><select id=dayFilter><option>All</option><option>Above VWAP</option><option>Below VWAP</option><option>Gap ≥ 1%</option><option>Gap ≤ −1%</option><option>Lower circuit</option></select><button id=dayRefresh>Refresh</button></div><p>Click a row for the first 15-minute range and volume. Prices are rolling snapshots. VWAP uses the broker average price when supplied.</p><div id=dayDetail></div><div id=dayRows></div></section>'
+ let ticket=0
+ function draw(){
+  const rows=dir.fo.map(s=>{
+   const r=live[s]||[]
+   return [s,r[1],r[2],r[12]&&r[3]?+(100*(r[3]/r[12]-1)).toFixed(2):null,r[13]||null,r[6],r[4],r[5],r[14],r[15],r[10]]
+  }).filter(r=>r[0].includes($('daySearch').value.toUpperCase())&&[true,r[4]&&r[1]>r[4],r[4]&&r[1]<r[4],r[3]>=1,r[3]<=-1,r[8]>0&&r[1]===r[8]][$('dayFilter').selectedIndex]).sort((a,b)=>b[5]-a[5])
+  $('dayRows').innerHTML=dataTable(['Stock','Price','Day %','Gap %','VWAP','Volume','High','Low','Lower band','Upper band','IST'],prettyRows(rows))
+ }
+ $('dayRows').onclick=async e=>{
+  const s=e.target.closest('tbody tr')?.cells[0].textContent
+  if(!s)return
+  const id=++ticket,el=$('dayDetail')
+  el.textContent='Loading '+s+'…'
+  try{
+   const {rows}=await api('/studio?frame=15&s='+encodeURIComponent(s))
+   if(id!==ticket||!el.isConnected)return
+   const first=rows.find(r=>r[0]===rows.at(-1)[0].slice(0,10)+' 09:15')
+   if(!first)throw Error()
+   const recent=rows.slice(-21,-1),v=recent.length===20&&recent.every(r=>r[5]!=null)?avg(recent.map(r=>r[5])):0,last=rows.at(-1)
+   el.innerHTML='<h3>'+safeText(s)+' · '+last[0]+' IST · latest bar may be partial</h3>'+pulseCards([['Opening high',money(first[2])],['Opening low',money(first[3])],['Latest / prior 20 volume',v&&last[5]!=null?money(last[5]/v)+'×':'—'],['Range',last[4]>first[2]?'Above':last[4]<first[3]?'Below':'Inside']])
+  }catch{if(id===ticket)el.textContent='Opening bars unavailable for '+s}
+ }
+ $('daySearch').oninput=$('dayFilter').onchange=draw
+ $('dayRefresh').onclick=()=>radarPage(27);draw()
+}
+async function compareFive(){
+ $('body').innerHTML='<section><div class=row><input style="width:380px" id=five value="RELIANCE,INFY,TCS,HDFCBANK,SBIN"><button id=compareRun>Compare five</button><button id=seasonRun>Seasonality scan</button><select id=seasonMonth></select></div><p id=compareMsg></p><div id=compareData></div></section>'
+ const el=$('compareData'),msg=$('compareMsg'),month=$('seasonMonth')
+ for(const m of 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' '))month.add(new Option(m))
+ month.selectedIndex=new Date().getMonth()
+ let version=0
+ async function run(season=false){
+  const id=++version,syms=[...new Set($('five').value.toUpperCase().split(/[, ]+/).filter(Boolean))],n=month.selectedIndex
+  el.innerHTML=''
+  if(!syms.length||syms.length>(season?25:5)||syms.some(s=>!/^[A-Z0-9&-]{1,25}$/.test(s)))return msg.textContent='Enter up to '+(season?25:5)+' comma-separated symbols.'
+  msg.textContent='Loading…'
+  try{
+   if(season){
+    const rows=[],now=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Kolkata'}).slice(0,7)
+    for(const s of syms){
+     if(id!==version||!el.isConnected)return
+     msg.textContent='Checking '+s
+     try{
+      const d=await api('/studio?s='+encodeURIComponent(s))
+      const vals=Object.entries(d.seasons).filter(([yr,a])=>a[n]!=null&&yr+'-'+String(n+1).padStart(2,'0')<now).map(([,a])=>a[n])
+      rows.push(vals.length?[s,vals.length,+(100*vals.filter(x=>x>0).length/vals.length).toFixed(1),+avg(vals).toFixed(2),+Math.min(...vals).toFixed(2),+Math.max(...vals).toFixed(2)]:[s,0])
+     }catch{rows.push([s,'Unavailable'])}
+    }
+    if(id!==version)return
+    msg.textContent=month.options[n].text+' · Yahoo Finance · complete months only, up to 10 years'
+    el.innerHTML=dataTable(['Stock','Years','Positive %','Mean %','Worst %','Best %'],rows.sort((a,b)=>(b[2]??-1)-(a[2]??-1)));return
+   }
+   const [d,a,p]=await Promise.all([api('/desk?s=equity'),api('/annual'),Promise.race([api('/research?s=PE').catch(()=>null),new Promise(resolve=>setTimeout(()=>resolve(null),6000))])])
+   if(id!==version||!el.isConnected)return
+   const r=radarMap(d.rows),pe=radarMap(p?.data?.rows||[])
+   const values=syms.map(s=>[...[1,2,7,8,21,9,13,3,15].map(i=>r[s]?.[i]),pe[s]?.[1],...(a.rows[s]||[])])
+   msg.textContent='NSE archive '+d.date+' · P/E '+(p?.data?.date||'unavailable')+' · Missing data shown as —'
+   el.innerHTML=dataTable(['Metric',...syms],prettyRows(['Close','Day %','1M %','3M %','1Y %','RS','Stage 2','Delivery %','20D delivery','P/E','Year end','ROE %','ROCE %','Debt/equity','Sales growth %','Profit growth %'].map((k,i)=>[k,...values.map(v=>v[i])])))
+  }catch{msg.textContent='Data unavailable'}
+ }
+ $('compareRun').onclick=()=>run();$('seasonRun').onclick=()=>run(true);run()
+}
+function listDesk(box,daily,live){
+ const lists=JSON.parse(localStorage.orbitLists||'[]')
+ lists.unshift(['Stars',watch])
+ box.innerHTML='<section><div class=row><select id=wlPick></select><input id=wlName placeholder="List name"><button id=wlCreate>New list</button><input id=wlSym placeholder="Symbol"><button id=wlAdd>Add stock</button><button id=wlCompare>Compare first five</button></div><p id=wlStatus></p><div id=wlRows></div></section>'
+ const prefs=JSON.parse(localStorage.orbitEventTypes||'[true,true,true,true,true,true]')
+ box.insertAdjacentHTML('beforeend','<section><h2>Daily watchlist alerts</h2><p>Checks all lists against the latest NSE close when Orbit is open, then every 15 minutes. Results appear above the page.</p><div id=eventPrefs class=row>'+dailyEvents.map((k,i)=>'<label><input type=checkbox '+(prefs[i]?'checked':'')+'>'+k+'</label>').join('')+'</div></section>')
+ $('eventPrefs').onchange=()=>{localStorage.orbitEventTypes=JSON.stringify([...$('eventPrefs').querySelectorAll('input')].map(e=>e.checked));checkDailyLists()}
+ const pick=$('wlPick')
+ function menu(){pick.replaceChildren(...lists.map(([name],i)=>new Option(name,i)))}
+ function draw(){
+  const list=lists[pick.selectedIndex][1]
+  const rows=list.map(s=>{
+   const r=daily[s]||[],m=live[s]||[]
+   return [s,m[1],m[2],m[6],r[13],r[9],r[8],r[11],r[5],m[10]]
+  })
+  $('wlStatus').textContent=list.length+' stocks · '+rows.filter(r=>r[7]==='Breakout'||r[8]>=2).length+' daily breakouts or volume spikes. Click a stock row to remove it.'
+  $('wlRows').innerHTML=dataTable(['Symbol','Price','Day %','Volume','Stage 2','RS','3M %','Range','Vol ×','IST'],prettyRows(rows))
+ }
+ function save(){
+  watch=lists[0][1];localStorage.orbit=JSON.stringify(watch)
+  localStorage.orbitLists=JSON.stringify(lists.slice(1));draw();checkDailyLists()
+ }
+ $('wlCreate').onclick=()=>{const name=$('wlName').value.trim();if(name&&!lists.some(r=>r[0]===name)){lists.push([name,[]]);menu();pick.selectedIndex=lists.length-1;save()}}
+ $('wlAdd').onclick=()=>{const s=$('wlSym').value.trim().toUpperCase(),a=lists[pick.selectedIndex][1];if(!daily[s]&&!live[s])return $('wlStatus').textContent='Unknown symbol';if(!a.includes(s))a.push(s);save()}
+ $('wlRows').onclick=e=>{const row=e.target.closest('tbody tr');if(row&&confirm('Remove '+row.cells[0].textContent+' from this list?')){lists[pick.selectedIndex][1].splice(row.sectionRowIndex,1);save()}}
+ $('wlCompare').onclick=()=>{const symbols=lists[pick.selectedIndex][1].slice(0,5);if(symbols.length){go(8);$('five').value=symbols.join(',');$('compareRun').click()}}
+ pick.onchange=draw;menu();draw()
+ const timer=setInterval(()=>{if(!box.isConnected)return clearInterval(timer);live=radarMap(universe);draw()},30000)
+}
+function notesDesk(head,box){
+ const notes=JSON.parse(localStorage.orbitNotes||'[]')
+ head.textContent='Trade journal · saved in this browser'
+ box.innerHTML='<section><div class=row><input id=noteSymbol placeholder="Symbol"><select id=noteMode><option>Paper</option><option>Real</option></select><input id=noteDate type=date><input id=noteSetup placeholder="Setup">'+field('notePnl','Net P&L ₹')+'</div><p><input id=noteWhy style="width:45%" placeholder="Entry reason"> <input id=noteLesson style="width:45%" placeholder="Lesson"></p><button id=noteAdd>Record closed trade</button><p id=noteMsg></p><div id=noteRows></div></section>'
+ $('noteDate').value=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Kolkata'})
+ function draw(){
+  const groups=new Map()
+  for(const n of notes){const key=n[1]+' / '+n[3];if(!groups.has(key))groups.set(key,[]);groups.get(key).push(n[4])}
+  $('noteRows').innerHTML=dataTable(['Setup','Trades','Wins','Net ₹'],[...groups].map(([k,v])=>[k,v.length,v.filter(x=>x>0).length,money(v.reduce((a,b)=>a+b,0))]))+dataTable(['Date','Type','Symbol','Setup','Net ₹','Reason','Lesson'],notes)
+ }
+ $('noteAdd').onclick=()=>{
+  const r=['noteDate','noteMode','noteSymbol','noteSetup','notePnl','noteWhy','noteLesson'].map(id=>$(id).value.trim())
+  if(!r.slice(0,5).every(Boolean))return $('noteMsg').textContent='Enter date, symbol, setup and result.'
+  r[4]=Number(r[4]);notes.unshift(r);localStorage.orbitNotes=JSON.stringify(notes);draw();$('noteMsg').textContent='Saved';$('notePnl').value=''
+ }
+ draw()
+}
+function goalPlan(){
+ $('body').insertAdjacentHTML('beforeend','<section><h2>Goal planner</h2><div class=row>'+field('gpPrincipal','Lump sum ₹',100000)+field('gpGoal','Target ₹',2500000)+field('gpStep','Annual SIP increase %',5)+'</div><p>Uses monthly payment, rate and years above. Month-end contributions and a constant nominal rate compounded monthly. Illustration before taxes, fees and inflation.</p><div id=gpResult></div></section>')
+ function draw(){
+  const rate=val('rate')/1200,yrs=val('yrs'),p=val('gpPrincipal'),step=val('gpStep')/100,monthly=val('amt'),goal=val('gpGoal')
+  if(!Number.isInteger(yrs)||yrs<1||yrs>60||rate<=-1||rate>1||step<0||step>1||Math.min(p,monthly,goal)<0)return $('gpResult').textContent='Check amounts and rate. Choose 1 to 60 years and a 0–100% annual increase.'
+  let principal=p,units=0,cash=p,rows=[]
+  for(let i=1;i<=yrs;i++){
+   const factor=(1+step)**(i-1)
+   for(let j=0;j<12;j++){principal*=1+rate;units=units*(1+rate)+factor;cash+=monthly*factor}
+   const total=principal+monthly*units
+   rows.push([i,...[monthly*factor,cash,principal,total,total-cash].map(money)])
+  }
+  $('gpResult').innerHTML='<p>Starting monthly SIP needed for target <b>₹'+money(Math.max(0,(goal-principal)/units))+'</b></p>'+dataTable(['Year','Monthly ₹','Total invested','Lump sum value','Combined value','Gain'],rows)
+ }
+ $('body').addEventListener('input',function update(){if($('gpResult'))draw();else $('body').removeEventListener('input',update)},{once:false})
+ draw()
+}
+function oiHistory(s,c){
+ const k='oi.'+s+'.'+c.expiry,day=c.rows[0][5]?.split(' ')[0]
+ const old=JSON.parse(localStorage.getItem(k)||'[]').filter(r=>r.day===day)
+ const now={day,stamp:c.rows[0][5],values:Object.fromEntries(c.rows.map(([strike,type,,,oi])=>[strike+type,oi]))}
+ if(old.at(-1)?.stamp!==now.stamp)old.push(now)
+ try{localStorage.setItem(k,JSON.stringify(old.slice(-60)))}catch{}
+ const strikes=[...new Set(c.rows.map(r=>r[0]))]
+ const payout=k=>c.rows.reduce((total,[strike,type,,,oi])=>total+(oi||0)*Math.max(0,(k-strike)*(type==='CE'?1:-1)),0)
+ const pain=strikes.reduce((a,b)=>payout(a)<=payout(b)?a:b)
+ const rows=strikes.map(strike=>[strike,...['CE','PE'].map(t=>{let a=old[0].values[strike+t],b=now.values[strike+t];return a==null||b==null||old.length<2?null:b-a})])
+ $('chain').insertAdjacentHTML('afterbegin','<section><div class=row><b>Max pain · '+(c.rows.some(r=>r[4]>0)?money(pain):'—')+'</b><button id=oiReload>Refresh quotes</button></div><details><summary>OI change across '+old.length+' local snapshots</summary><p>Displayed contracts only. Compare first retained quote '+safeText(old[0].stamp)+' with '+safeText(now.stamp)+'. Reload to collect another sample. Reloading clears strategy legs.</p>'+dataTable(['Strike','Call Δ OI','Put Δ OI'],prettyRows(rows))+'</details></section>')
+ $('oiReload').onclick=()=>{if(!legs.length||confirm('Reload and clear current strategy legs?'))options(s,c.expiry)}
+}
+function orbitMenu(){
+ const el=document.createElement('select')
+ el.setAttribute('aria-label','All Orbit tools')
+ el.style.maxWidth='190px'
+ el.add(new Option('All Orbit tools',''))
+ pages.forEach((n,i)=>el.add(new Option(n,i)))
+ el.onchange=()=>{if(el.value!=='')go(+el.value);el.selectedIndex=0}
+ $('q').before(el)
+}
+if(typeof document!=='undefined')orbitMenu()
+function listEvents(rows,symbols,events){
+ const selected=new Set(symbols)
+ return rows.filter(r=>selected.has(r[0])).flatMap(r=>{
+  const matches=[r[11]==='Breakout',r[11]==='Breakdown',r[5]>=2,r[1]>=r[17]&&r[17]>0,r[1]<=r[18]&&r[18]>0,r[10]!=null&&r[10]<=30]
+  return matches.flatMap((hit,i)=>hit&&events[i]?[r[0]+' '+dailyEvents[i]]:[])
+ })
+}
+const dailyEvents=['Breakout','Breakdown','Volume ≥ 2×','252-bar high','252-bar low','RSI ≤ 30']
+async function checkDailyLists(){
+ const banner=$('dailyBanner')
+ if(!banner)return
+ const names=[...watch,...JSON.parse(localStorage.orbitLists||'[]').flatMap(x=>x[1])]
+ if(!names.length){banner.hidden=true;return}
+ const events=JSON.parse(localStorage.orbitEventTypes||'[true,true,true,true,true,true]')
+ try{
+  const d=await api('/desk?s=equity')
+  const hits=listEvents(d.rows,names,events)
+  banner.hidden=!hits.length
+  banner.textContent=d.date+' · '+hits.length+' watchlist signals · '+hits.join(' • ')
+ }catch{banner.hidden=false;banner.textContent='Watchlist close check unavailable'}
+}
+function initAlerts(){
+ const banner=document.createElement('div')
+ banner.id='dailyBanner';banner.hidden=true;banner.setAttribute('role','status')
+ banner.style.cssText='padding:12px;background:#daf5ec;color:#115f50;max-height:110px;overflow:auto'
+ $('alarm').after(banner)
+ checkDailyLists()
+ setInterval(checkDailyLists,900000)
+}
+if(typeof document!=='undefined')initAlerts()
+if(typeof module!=='undefined')module.exports={grade,listEvents}

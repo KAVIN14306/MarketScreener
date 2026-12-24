@@ -32,11 +32,14 @@ def history(s):
  if result:save(f.name,result)
  return result
 def options(s,expiry):
- if s not in ('NIFTY','BANKNIFTY'):raise ValueError()
- contracts=[x for x in master() if x['instrumenttype']=='OPTIDX' and x['name']==s]
+ m=master()
+ contracts=[x for x in m if x['exch_seg']=='NFO' and x['instrumenttype'] in ('OPTIDX','OPTSTK') and x['name']==s]
+ if not contracts:raise ValueError()
+ token={'NIFTY':'99926000','BANKNIFTY':'99926009','FINNIFTY':'99926037','MIDCPNIFTY':'99926074','NIFTYNXT50':'99926013'}.get(s)
+ if not token:token=next(x['token'] for x in m if x['exch_seg']=='NSE' and x['symbol']==s+'-EQ')
  dates=sorted({x['expiry'] for x in contracts if dt.datetime.strptime(x['expiry'],'%d%b%Y').date()>=now().date()},key=lambda v:dt.datetime.strptime(v,'%d%b%Y'))
  if expiry not in dates:expiry=dates[0]
- spot=quotes(['99926000' if s=='NIFTY' else '99926009'])[0]['ltp']
+ spot=quotes([token])[0]['ltp']
  chain={x['token']:[float(x['strike'])/100,x['symbol'][-2:],int(x['lotsize'])] for x in contracts if x['expiry']==expiry}
  ids=sorted(chain,key=lambda k:abs(chain[k][0]-spot))[:50]
  time.sleep(1.2)
@@ -66,7 +69,10 @@ class Handler(BaseHTTPRequestHandler):
   q=parse_qs(u.query);s=q.get('s',[''])[0]
   mime='application/json'
   try:
-   if name=='/pulse':
+   if name in ('/directory','/world'):
+    from breadth import directory,global_markets
+    data=json.dumps(directory() if name=='/directory' else global_markets()).encode()
+   elif name=='/pulse':
     from pulse import pulse
     data=json.dumps(pulse(s),allow_nan=False).encode()
    elif name=='/studio':
@@ -91,7 +97,7 @@ class Handler(BaseHTTPRequestHandler):
    elif name=='/quotes':
     d=json.loads(path.read_bytes())
     data=json.dumps({a[0]:[a[1],a[10]] for a in d['rows'] if a[11]=='Angel One'}).encode()
-   elif name in ('/','/studio.js','/portfolio.js','/pulse.js','/strategy.js','/bots.js','/insights.js','/research.js','/index.html','/app.js','/pro.js','/quotes.js'):
+   elif name in ('/','/studio.js','/portfolio.js','/radar.js','/pulse.js','/strategy.js','/bots.js','/insights.js','/research.js','/index.html','/app.js','/pro.js','/quotes.js'):
     f=root/('index.html' if name=='/' else name[1:])
     data=f.read_bytes();mime='text/html' if f.suffix=='.html' else 'text/javascript'
    else:return self.send_error(404)

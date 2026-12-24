@@ -31,7 +31,7 @@ def update():
     s=x['tradingSymbol'][:-3]
     if s not in t or not x.get('ltp') or not x.get('exchFeedTime'):continue
     old=data[s]
-    data[s]=[s,x['ltp'],x['percentChange'],x['open'],x['high'],x['low'],x['tradeVolume'],x.get('52WeekHigh') or old[7],x.get('52WeekLow') or old[8],old[9],x['exchFeedTime'],'Angel One',x['close']]
+    data[s]=[s,x['ltp'],x['percentChange'],x['open'],x['high'],x['low'],x['tradeVolume'],x.get('52WeekHigh') or old[7],x.get('52WeekLow') or old[8],old[9],x['exchFeedTime'],'Angel One',x['close'],x.get('avgPrice'),x.get('lowerCircuit'),x.get('upperCircuit')]
     count+=1
   except Exception as e:print(type(e).__name__,flush=True)
   if i%500==0:print(i,count,flush=True)

@@ -2,6 +2,7 @@ import csv, datetime as dt, io, zipfile, threading, time
 from collections import defaultdict
 from research import cache, pull, base, today
 from history_cache import cash
+from breadth import extra,pain
 
 def change(a,b):
  if b>0:return round(100*(a/b-1),2)
@@ -49,7 +50,7 @@ def equity(end):
   current=session(f)
   for s,bar in current.items():series[s].append(bar)
   date=str(d)
- rows=[[s,*signals(series[s])] for s in sorted(current)]
+ rows=[[s,*signals(series[s]),*extra(series[s])] for s in sorted(current)]
  ranked=sorted(set(r[8] for r in rows if r[8]!=None))
  scores={v:round(100*i/(len(ranked)-1),1) for i,v in enumerate(ranked)} if len(ranked)>1 else {}
  for r in rows:r[9]=scores.get(r[8])
@@ -57,6 +58,7 @@ def equity(end):
 
 def derivatives(f):
  futures=[]
+ strike_map=defaultdict(dict)
  options=defaultdict(lambda:[0,0])
  with zipfile.ZipFile(f) as z, z.open(z.namelist()[0]) as raw:
   for r in csv.DictReader(io.TextIOWrapper(raw,encoding='utf-8-sig')):
@@ -64,6 +66,7 @@ def derivatives(f):
    oi=float(r['OpnIntrst'] or 0)
    if k in ('IDO','STO'):
     options[s,e][r['OptnTp']=='PE']+=oi
+    strike_map[s,e].setdefault(float(r['StrkPric']),[0,0])[r['OptnTp']=='PE']+=oi
    elif k in ('IDF','STF') and float(r['TtlTradgVol'])>0:
     c=float(r['ClsPric'])
     p=change(c,float(r['PrvsClsgPric']))
@@ -72,7 +75,7 @@ def derivatives(f):
     futures.append([s,e,c,p,oi,delta,change(oi,oi-delta),tag])
  for row in futures:
   ce,pe=options[tuple(row[:2])]
-  row.extend([ce,pe,round(pe/ce,3) if ce else None])
+  row.extend([ce,pe,round(pe/ce,3) if ce else None,pain(strike_map[tuple(row[:2])])])
  return dict(date=r['TradDt'],rows=futures)
 
 lock=threading.Lock()

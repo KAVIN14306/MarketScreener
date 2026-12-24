@@ -12,12 +12,12 @@ async function marketLab(fo=false,date=''){
  }catch{if(panel.isConnected)$('asOf').textContent='Archive unavailable · select a tab to retry';return}
  if(!panel.isConnected)return
  $('asOf').textContent='NSE close · '+d.date
- const cols=fo?['Symbol','Expiry','Future ₹','Day %','OI','Δ OI','Δ OI %','Positioning','Call OI','Put OI','PCR']:['Symbol','Close ₹','Day %','Delivery %','Volume','Vol ×50','5 bars %','21 bars %','63 bars %','RS rank','RSI 14','55-bar range','Candle','Stage 2 trend','Bars']
+ const cols=fo?['Symbol','Expiry','Future ₹','Day %','OI','Δ OI','Δ OI %','Positioning','Call OI','Put OI','PCR','Max pain']:['Symbol','Close ₹','Day %','Delivery %','Volume','Vol ×50','5 bars %','21 bars %','63 bars %','RS rank','RSI 14','55-bar range','Candle','Stage 2 trend','Bars','20D delivery %','Prior 55 high','252 high','252 low','Day high','Day low','252 bars %','126 bars %']
  const filters=fo?['Long buildup','Short buildup','Long unwinding','Short covering'].map(v=>[v,r=>r[7]===v]):[
  ['Delivery ≥ 70%',r=>r[3]>=70],['Volume ≥ 2×',r=>r[5]>=2],['RS leaders',r=>r[9]>=90],['RSI ≥ 70',r=>r[10]>=70],['RSI ≤ 30',r=>r[10]!=null&&r[10]<=30],['Breakouts',r=>r[11]==='Breakout'],['Breakdowns',r=>r[11]==='Breakdown'],['Breakout + volume',r=>r[11]==='Breakout'&&r[5]>=2],['Stage 2 trend',r=>r[13]==='Yes'],['Stage 2 + bullish',r=>r[13]==='Yes'&&r[12]==='Bull'],['Hammer',r=>r[12]==='Hammer'],['Doji',r=>r[12]==='Doji']]
  const periods=fo?[...new Set(d.rows.map(r=>r[1]))].sort():d.dates.slice().reverse()
  const opts=a=>a.map(v=>'<option>'+safeText(v)+'</option>').join('')
- const numeric=cols.map((v,i)=>i).filter(i=>fo?i>1&&i!==7:i>0&&(i<11||i===14))
+ const numeric=cols.map((v,i)=>i).filter(i=>fo?i>1&&i!==7:i>0&&(i<11||i>=14))
  panel.innerHTML='<div class=row><label>'+(fo?'Expiry':'Time machine')+' <select id=periodLab>'+opts(periods)+'</select></label><input id=labSymbol placeholder="Find symbol"><select id=labPreset><option>All signals</option>'+opts(filters.map(x=>x[0]))+'</select><button id=exportLab class=push>Export CSV</button></div><div class=row style="margin:16px 0"><select id=metricLab>'+opts(numeric.map(i=>cols[i]))+'</select>'+field('labMin','Min')+field('labMax','Max')+'<b class=push id=labCount></b><button id=labBack>Previous</button><button id=labNext>Next</button></div><div id=labRows></div><p>'+(fo?'Traded futures only. Positioning is inferred from price and OI changes. PCR uses total put / call OI across strikes for the same expiry.':'EQ, BE and BZ · unadjusted prices. Missing sessions and corporate actions can distort signals. RS ranks 63-bar returns. RSI uses simple 14-bar gains and losses. Stage 2 trend requires close above stacked 50, 150 and 200-bar averages with the 200 rising over 22 bars. Dashes indicate unavailable data.')+'</p>'
  if(!fo)$('periodLab').value=d.date
  const key=fo?'orbitFuturesRules':'orbitEquityRules'

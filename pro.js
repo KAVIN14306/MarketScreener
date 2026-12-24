@@ -1,5 +1,5 @@
 let scanRun=0,ranked=[]
-pages.push('NSE universe','Option chain','Paper & journal','Compare','Calculators','NSE indices','FII / DII','Exchange news','Bots & alerts','Fundamentals','Surveillance','Expired options','Market lab','Chart Studio','Portfolio Lab','IPO tracker','Pre-market','Sentiment')
+pages.push('NSE universe','Option chain','Paper & journal','Compare','Calculators','NSE indices','FII / DII','Exchange news','Bots & alerts','Fundamentals','Surveillance','Expired options','Market lab','Chart Studio','Portfolio Lab','IPO tracker','Pre-market','Sentiment','Morning brief','Stock radar','My lists','Sector map','Intraday','Journal notes')
 pages[0]='Index pulse';pages[1]='Daily scans · 50';pages[2]='Sector map · 50';pages[3]='Saved · 50';pages[4]='Strategy lab'
 let universe=[],marketInfo={},start=0,order=2,direction=-1,mode=2,tiles=false,filtered=[],picked=[],paper=JSON.parse(localStorage.paper||'[]'),alerts=JSON.parse(localStorage.alerts||'{}'),request=0
 const money=n=>n==null?'—':fmt(+n),num=n=>Number(n).toLocaleString('en-IN'),field=(id,label,v='')=>'<label>'+label+' <input style="width:110px" type=number step=any id="'+id+'" value="'+v+'"></label>',val=id=>Number($(id).value)
@@ -7,8 +7,10 @@ const scans=[['All EQ',()=>true],['★ Watchlist',r=>watch.includes(r[0])],['Tra
 const labels=['Symbol','LTP ₹','Change %','Open','High','Low','Volume','52W high','52W low','30D %','Feed IST','Source']
 function desk(i){scanRun++;
  $('body').oninput=null;page=i;request++;$('cards').style.display='none';$('foot').hidden=true;$('title').textContent=pages[i];$('stamp').textContent='';$('q').value='';$('q').oninput=()=>{if(page!==5){let v=$('q').value;desk(5);$('q').value=v}start=0;grid()}
- $('nav').innerHTML=[5,22,21,20,18,19,14,17,15,16,13,11,6,12,10,0,1,2,4,7,8,9].map(j=>btn(pages[j],'go('+j+')',i===j)).join('')
+ $('nav').innerHTML=[5,23,24,25,26,27,28,22,21,20,18,19,14,17,15,16,13,11,6,12,10,0,1,2,4,7,8,9].map(j=>btn(pages[j],'go('+j+')',i===j)).join('')
  $('body').innerHTML=''
+ if(i>=23)return radarPage(i)
+ if(i===8)return compareFive()
  if(i===20)return issueTracker()
  if(i===21)return auctionView()
  if(i===22)return sentiment()
@@ -24,7 +26,7 @@ function desk(i){scanRun++;
  if(i===10)return showIndices()
  if(i===6)return options()
  if(i===7)return journal()
- if(i===8)return compare()
+
  if(i===9)return calc()
  $('body').innerHTML='<p id=ws>Connecting to Angel One…</p><section class=hero id=summary></section><section><div class=row>'+field('low','Min ₹')+field('high','Max ₹')+field('volmin','Min volume')+field('chg','Min change %')+'<select id=src><option value="">All feeds</option><option>Angel One</option><option>NSE</option></select>'+btn('Reset','mode=0;desk(5)')+btn('Heatmap / table','tiles=!tiles;grid()')+btn('CSV','exportMarket()')+'</div><div id=signals></div><details><summary style="cursor:pointer;padding:10px 0">Technical scans · run on current results</summary><p>Processes symbols sequentially using daily NSE history. Narrow your results first for a faster scan. Keep this tab open.</p><select id=rule><option value=Trend>Stage 2 style</option><option value=Breakout>55D breakout</option><option value=Breakdown>55D breakdown</option><option value=Volume>Volume ≥ 2×</option><option value=RSI>RSI below 30</option><option value=Strength>Positive 63D performance</option><option value=MACD>Bullish MACD cross</option><option value=Engulfing>Bullish engulfing</option></select> <button onclick="deepScan()">Run scan</button><div id=deep></div></details><div id=notice></div><div class=row id=pager></div><div class="scroll market" id=grid></div></section>'
  for(let id of ['low','high','volmin','chg','src'])$(id).oninput=()=>{start=0;grid()}
@@ -85,17 +87,19 @@ function journal(){
 let chain,legs=[]
 async function options(s='NIFTY',expiry=''){
  let ticket=++request;legs=[]
- $('body').innerHTML='<section><div class=row>'+['NIFTY','BANKNIFTY'].map(v=>btn(v,"options('"+v+"')",v===s)).join(' ')+'<div id=exp></div></div><div id=chain>Fetching Angel One contracts…</div></section>'
+ $('body').innerHTML='<section><div class=row>'+['NIFTY','BANKNIFTY'].map(v=>btn(v,"options('"+v+"')",v===s)).join(' ')+'<input id=foName placeholder="F&O symbol" list=foNames><datalist id=foNames></datalist><button id=foOpen>Load chain</button><div id=exp></div></div><div id=chain>Fetching Angel One contracts…</div></section>'
  try{
- let c=await api('/options?s='+s+'&expiry='+expiry);if(ticket!==request)return
+ $('foOpen').onclick=()=>{let k=$('foName').value.toUpperCase().trim();if(/^[A-Z0-9&-]{1,25}$/.test(k))options(k)}
+ directoryData().then(d=>{if(ticket===request)$('foNames').replaceChildren(...d.fo.map(s=>new Option(s,s)))})
+ let c=await api('/options?s='+encodeURIComponent(s)+'&expiry='+expiry);if(ticket!==request)return
  chain=c
  $('exp').innerHTML='<select onchange="options(&quot;'+s+'&quot;,this.value)">'+c.dates.map(d=>'<option '+(d===c.expiry?'selected':'')+'>'+d+'</option>').join('')+'</select>'
  let strikes=[...new Set(c.rows.map(x=>x[0]))],oi=t=>c.rows.filter(x=>x[1]===t).reduce((n,x)=>n+x[4],0)
- $('chain').innerHTML='<p>Spot ₹'+money(c.spot)+' · PCR for displayed strikes '+(oi('CE')?money(oi('PE')/oi('CE')):'—')+' · '+c.rows[0][5]+' IST</p><div id=legs></div><div class="scroll market"><table><tr><th>Call OI</th><th>Call LTP</th><th>Strike</th><th>Put LTP</th><th>Put OI</th><th>Straddle</th></tr>'+strikes.map(k=>{
+ $('chain').innerHTML='<p>'+safeText(s)+' · Spot ₹'+money(c.spot)+' · PCR for displayed strikes '+(oi('CE')?money(oi('PE')/oi('CE')):'—')+' · '+c.rows[0][5]+' IST</p><div id=legs></div><div class="scroll market"><table><tr><th>Call OI</th><th>Call LTP</th><th>Strike</th><th>Put LTP</th><th>Put OI</th><th>Straddle</th></tr>'+strikes.map(k=>{
  let [a,b]=['CE','PE'].map(t=>c.rows.find(x=>x[0]===k&&x[1]===t))
  let cell=x=>x?btn(money(x[3]),'addLeg('+c.rows.indexOf(x)+')'):'—'
  return '<tr><td>'+num(a?.[4]||0)+'</td><td>'+cell(a)+'</td><td><b>'+k+'</b></td><td>'+cell(b)+'</td><td>'+num(b?.[4]||0)+'</td><td>'+(a&&b?money(a[3]+b[3]):'—')+'</td></tr>'
- }).join('')+'</table></div><div id=oiPanel></div><div id=replayPanel></div><div id=greekTable></div>';payoff();greekView();replayMenu();strikeView(c)
+ }).join('')+'</table></div><div id=oiPanel></div><div id=replayPanel></div><div id=greekTable></div>';payoff();greekView();replayMenu();strikeView(c);oiHistory(s,c)
  }catch{if(ticket===request)$('chain').textContent='Option feed unavailable. Select the index to retry.'}
 }
 function addLeg(i){legs.push([chain.rows[i],1]);payoff()}
@@ -122,7 +126,7 @@ function calc(){
  let update=()=>{let r=val('rate')/1200,n=val('yrs')*12,d=Math.abs(val('entry')-val('stop'))
  $('size').textContent=d&&val('entry')>0?'Units · '+Math.max(0,Math.floor(Math.min(val('capital')/val('entry'),val('capital')*val('risk')/100/d))):'Check entry and stop'
  $('sip').textContent='Projected value at month end ₹'+money(val('amt')*(r?((1+r)**n-1)/r:n))}
- $('body').oninput=update;update()
+ $('body').oninput=update;update();goalPlan()
 }
 async function snapshot(){
  try{marketInfo=await api('/market');universe=marketInfo.rows.filter(r=>/^[A-Z0-9&-]+$/.test(r[0])&&r[1]>0);live=Object.fromEntries(universe.filter(r=>r[11]==='Angel One').map(r=>[r[0],[r[1],r[10]]]))
