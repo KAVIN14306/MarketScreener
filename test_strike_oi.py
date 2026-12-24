@@ -20,3 +20,13 @@ class StrikeTest(unittest.TestCase):
   d=s.catalog([x,dict(x,token='2',expiry='22DEC2026')],dt.date(2026,12,24))
   self.assertEqual(d['NIFTY']['2026-12-29'],{'1':[100,'CE']})
   self.assertEqual(len(d['NIFTY']),1)
+ def test_rotation(self):
+  from pathlib import Path
+  book={'A':{'2026-12-29':{}},'Z':{'2026-12-29':{}},'B':{'2026-12-29':{}}}
+  with patch.object(s,'last_seen',return_value={(k,'2026-12-29'):Path('strikeoi_'+k+'_2026-12-29_20261224_'+t+'.json') for k,t in [('A','150000'),('B','123000')]}):
+   self.assertEqual([x[0] for x in s.rotation(book)],['Z','B','A'])
+ def test_trade_limits(self):
+  from lab_plus import limits
+  self.assertEqual(limits(4,2),[4,371,2])
+  self.assertEqual(limits(500,375),[500,0,0])
+  self.assertEqual(limits(None,2),[None,None,None])

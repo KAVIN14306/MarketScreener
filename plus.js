@@ -25,9 +25,9 @@ function archiveLab(){
   try{
    const {rows,unreadable}=await api('/coverage?'+new URLSearchParams({s,expiry,start:$('afrom').value,end:$('ato').value}))
    if(!panel.isConnected)return
-   const gaps=rows.filter(r=>r[3]<375),head=['Session','Strike','Side','Minutes','First','Last','NSE volume','Minute volume sum','Day open','Day high','Day low','Day close','End OI','OI change']
+   const gaps=rows.filter(r=>r[3]<375),head=['Session','Strike','Side','Minutes','First','Last','NSE volume','Minute volume sum','Day open','Day high','Day low','Day close','End OI','OI change','NSE trades','Min idle minutes','Max extra traded minutes']
    panel.innerHTML='<h3>'+safeText(s+' · '+expiry)+'</h3>'+pulseCards([['Traded sessions by contract',rows.length],['375 bars',rows.length-gaps.length],['1–374 bars',gaps.filter(r=>r[3]).length],['No bars',gaps.filter(r=>!r[3]).length]])+
-   '<p>Daily OHLC and OI come from NSE, even when broker minutes are absent. Volume totals can differ. Short records may include minutes without trades. No local NSE session file (including weekends) · '+safeText(unreadable.join(', ')||'none')+'</p>'
+   '<p>Daily OHLC and OI come from NSE. Each traded minute needs at least one execution. Bounds assume a 375-minute session and one or more trades per recorded bar. The maximum is an estimate, not a count of missing trades. Volume totals can differ. Short records may include minutes without trades. No local NSE session file (including weekends) · '+safeText(unreadable.join(', ')||'none')+'</p>'
    if(!rows.length)return
    panel.insertAdjacentHTML('beforeend',`<h3>One-minute straddle / strangle · paper test</h3>
    <div class=row><select id=aside><option value=-1>Short</option><option value=1>Long</option></select>
@@ -38,7 +38,7 @@ function archiveLab(){
    <details><summary>Supplement missing test minutes · licensed CSV</summary>
    <p>Use Minute replay library format. Existing broker bars take priority. CSV prices checked against daily NSE range. Verify lot size independently for absent sessions. Applies to this test panel only. Rechecking the archive clears the import.</p>
    <input type=file multiple accept=".csv" id=suppCsv><button id=suppClear>Clear CSV</button><p id=suppInfo></p></details><p>One lot each at minute closes IST. Fees per round trip. Zero disables exits. Skips sessions with gaps before exit. No slippage or margin model.</p><div id=atestout></div>
-   <div class=row><select id=afilter><option>All</option><option>Zero bars</option><option>Short records</option><option>375 bars</option></select>
+   <div class=row><select id=afilter><option>All</option><option>Zero bars</option><option>Short records</option><option>375 bars</option><option>Under 375 trades</option><option>Volume mismatch</option></select>
    <button id=acsv>Export under 375 · CSV</button><button id=adaily>Export all · CSV</button> <select id=arAction><option>Minute replay</option><option>5 min OI</option><option>1 min OI</option></select> Select a row</div><div id=contractView></div><div id=alist></div>`)
    for(const kind of ['CE','PE']){
     const sel=$('a'+kind.toLowerCase())
@@ -52,7 +52,7 @@ function archiveLab(){
     a.download=s+'-'+expiry+(all?'-daily.csv':'-review.csv');a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
    }
    $('afilter').onchange=()=>{
-    const shown=rows.filter(r=>[true,!r[3],r[3]>0&&r[3]<375,r[3]===375][$('afilter').selectedIndex])
+    const shown=rows.filter(r=>[true,!r[3],r[3]>0&&r[3]<375,r[3]===375,r[14]!=null&&r[14]<375,r[7]!=null&&r[6]!==r[7]][$('afilter').selectedIndex])
     $('alist').innerHTML=dataTable(head,shown)
     $('alist').querySelectorAll('tbody tr').forEach((tr,i)=>{
      const [date,strike,kind,n]=shown[i]

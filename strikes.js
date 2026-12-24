@@ -86,13 +86,23 @@ function strikePage(){
  api('/strike-list').then(x=>{
   if(!table.isConnected)return
   menu=x
-  const available=Object.entries(x.coverage).flatMap(([s,expiries])=>Object.entries(expiries).map(([e,day])=>[s,e,day]))
-  $('skCoverage').textContent=Object.keys(x.coverage).length+' symbols with saved chains · select to browse'
-  $('skAvailable').innerHTML=dataTable(['Underlying','Expiry','Latest date'],available)
-  $('skAvailable').onclick=ev=>{
+  const available=x.inventory||[]
+  const heads=['Symbol','Front expiry','Last date','Quotes','Listed','Status']
+  let filtered=[]
+  $('skCoverage').textContent=available.filter(r=>r[2]).length+' / '+available.length+' front expiries recorded · browse gaps'
+  $('skAvailable').innerHTML='<div class=row><select id=skQuality><option>All</option><option>No sample</option><option>Partial</option><option>Complete</option></select><button id=skReport>Export coverage</button></div><p>Latest saved sample per front expiry. Complete refers to quote count in one sample, not full-day history.</p><div id=skInventory></div>'
+  function filter(){
+   const mode=$('skQuality').value
+   filtered=available.filter(r=>mode==='All'||r[5]===mode)
+   $('skInventory').innerHTML=dataTable(heads,filtered)
+  }
+  $('skQuality').onchange=filter
+  $('skReport').onclick=()=>wideCSV('Front-expiry-coverage',heads,filtered)
+  filter()
+  $('skInventory').onclick=ev=>{
    const row=ev.target.closest('tbody tr')
    if(!row)return
-   const [s,e]=available[row.sectionRowIndex]
+   const [s,e]=filtered[row.sectionRowIndex]
    sym.value=s;fill(exp,menu.book[s],e);load(true)
   }
   for(const s of Object.keys(menu.book).sort())$('skList').append(new Option(menu.coverage[s]?'Recorded':'',s))

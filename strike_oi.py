@@ -70,6 +70,34 @@ def enqueue(s,e):
    pending.append((s,e))
  return dict(state,queue=list(pending))
 
+def last_seen():
+ latest={}
+ for f in cache.glob('strikeoi_*_????????_??????.json'):
+  name,exp,day,stamp=f.stem.split('_')[1:]
+  key=(name,exp)
+  if key not in latest or latest[key].stem.split('_')[-2:]<[day,stamp]:latest[key]=f
+ return latest
+
+def rotation(book):
+ latest=last_seen()
+ def rank(pair):
+  f=latest.get(pair)
+  return (f.stem.split('_')[-2:] if f else [],pair[0])
+ return sorted(((s,min(exps)) for s,exps in book.items() if exps),key=rank)
+
+@lru_cache(maxsize=1024)
+def counts(f):
+ rows=json.loads(f.read_bytes())['rows']
+ return sum(r[2] is not None for r in rows),len(rows)
+
+def inventory(book):
+ seen=last_seen();out=[]
+ for s,e in rotation(book):
+  f=seen.get((s,e))
+  actual,total=counts(f) if f else (0,len(book[s][e]))
+  out.append([s,e,f.stem.split('_')[-2] if f else None,actual,total,'No sample' if not f else 'Partial' if actual<total else 'Complete'])
+ return out
+
 def run():
  tasks=deque();session=None;due={}
  while True:
@@ -82,11 +110,7 @@ def run():
    if session!=t.date():
     session=t.date();tasks.clear();due.clear()
    if not tasks:
-    latest={}
-    for f in cache.glob('strikeoi_*_'+t.strftime('%Y%m%d')+'_??????.json'):
-     name,exp,_,stamp=f.stem.split('_')[1:]
-     latest[name,exp]=max(stamp,latest.get((name,exp),''))
-    tasks.extend(sorted(((s,min(book[s])) for s in book),key=lambda pair:(latest.get(pair,''),pair[0])))
+    tasks.extend(rotation(book))
    with mutex:
     requested=bool(pending)
     if requested:s,e=pending.popleft()
@@ -170,4 +194,4 @@ def menu():
   if s not in book:book[s]=[]
   if e not in book[s]:book[s].append(e)
   coverage.setdefault(s,{})[e]=d
- return dict(book=book,coverage=coverage)
+ return dict(book=book,coverage=coverage,inventory=inventory(books(now().date())))

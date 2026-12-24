@@ -7,6 +7,10 @@ from functools import lru_cache
 from collections import defaultdict
 lock=threading.Lock()
 
+def limits(executions,bars):
+ if executions is None:return [None,None,None]
+ return [executions,max(0,375-executions),max(0,min(375,executions)-bars)]
+
 def coverage(symbol,expiry,start,end):
  a,b=dt.date.fromisoformat(start),dt.date.fromisoformat(end)
  if not re.fullmatch('[A-Z0-9&-]{1,25}',symbol) or not dt.date(2024,7,8)<=a<=b<=dt.date.fromisoformat(expiry)<today() or (b-a).days>92:raise ValueError()
@@ -21,7 +25,7 @@ def coverage(symbol,expiry,start,end):
    try:bars=fetch(r,offline=True).get('rows',[])
    except Exception:bars=[]
    stats=[float(r[k]) if r[k] else None for k in ('OpnPric','HghPric','LwPric','ClsPric','OpnIntrst','ChngInOpnIntrst')]
-   rows.append([str(day),float(r['StrkPric']),r['OptnTp'],len(bars),bars[0][0][-5:] if bars else None,bars[-1][0][-5:] if bars else None,int(float(r['TtlTradgVol'])),sum(x[5] for x in bars) if bars else None,*stats])
+   rows.append([str(day),float(r['StrkPric']),r['OptnTp'],len(bars),bars[0][0][-5:] if bars else None,bars[-1][0][-5:] if bars else None,int(float(r['TtlTradgVol'])),sum(x[5] for x in bars) if bars else None,*stats,*limits(int(r['TtlNbOfTxsExctd']) if r.get('TtlNbOfTxsExctd','').isdigit() else None,len(bars))])
  return dict(rows=sorted(rows),unreadable=unreadable)
 
 def participant(day,kind):
