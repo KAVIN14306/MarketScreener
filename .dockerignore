@@ -1,0 +1,8 @@
+*
+!Dockerfile.recorder
+!feeds.py
+!market.py
+!automation.py
+!stream.py
+!minute_store.py
+!cloud_worker.py

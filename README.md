@@ -194,3 +194,15 @@ In Archive lab, choose an expiry and range, then check the archive. Set session 
 The current Windows account uses an Orbit Market Screener shortcut in the Startup folder. It runs orbit_login.py on sign-in. Remove the shortcut to disable auto-start. The launcher starts the loopback server if offline and resumes the newest interrupted Running OI batch unless stopped. It does not schedule a new all-contract batch every day. A saved contract plan fixes the order for retries. An overlapping contract is rechecked at restart.
 
 Saved minutes stores received equity tick OHLC in cache/orbit_minutes.sqlite every ten seconds during regular weekday hours. Follow today rolls over by IST. Choose a date or Latest saved day for history. Export CSV saves the displayed symbol. Keep the cache folder and monitor disk space. Closing the browser is fine. Power loss may lose pending writes. Sleep, missing subscriptions, disconnections and invalid broker credentials leave gaps. This is local storage with no cloud backup. The theme is browser-local.
+
+## Private cloud recorder
+
+The Railway configuration is for one background recorder with no public web domain. It does not deploy the Windows dashboard or sync data back to the PC. Use a persistent volume mounted at /data, disable sleeping, and enable provider backups before relying on it. Use one active feed deployment to avoid competing broker sessions. Check plan limits and recurring costs first.
+
+The worker requires ANGEL_API_KEY, ANGEL_CLIENT_ID, ANGEL_PIN and ANGEL_TOTP_SECRET as private service variables. Use only an approved private environment. Storing the PIN and TOTP seed together gives the environment account login capability. Never put them in the repo or chat. The worker uses the official SmartAPI Python client for authentication. Local MCP credentials are not transferred. Confirm broker access from the deployment region before enabling continuous capture.
+
+Verify the mounted database survives a restart and confirm fresh timestamps in market hours before treating a deployment as live. Storage is /data/orbit_minutes.sqlite. The recorder stores regular-session equity OHLC from received ticks, with a maximum of 3,000 mapped names. Use a SQLite online backup for extraction. Off-hours and disconnected periods produce no synthetic bars. No cloud options backfill runs in this container.
+
+## Opening range scanner
+
+Open Saved minutes and choose 5, 15 or 30 minutes. The scanner uses locally recorded equity ticks, omits symbols with gaps in the opening interval and compares the latest recorded completed minute close against the opening high and low. The IST column identifies stale readings. Export scan saves the displayed results.

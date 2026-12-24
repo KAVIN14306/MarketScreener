@@ -94,7 +94,8 @@ class Handler(BaseHTTPRequestHandler):
   q=parse_qs(u.query);s=q.get('s',[''])[0]
   mime='application/json'
   try:
-   if name=='/saved-minutes':data=json.dumps(minute_store.history(s,q.get('date',[''])[0])).encode()
+   if name=='/opening-range':data=json.dumps(minute_store.opening_range(q.get('date',[''])[0],int(q.get('width',['15'])[0]))).encode()
+   elif name=='/saved-minutes':data=json.dumps(minute_store.history(s,q.get('date',[''])[0])).encode()
    elif name=='/market-caps':
     import heatmap
     data=json.dumps(heatmap.snapshot()).encode()

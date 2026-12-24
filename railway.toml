@@ -1,0 +1,7 @@
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile.recorder"
+
+[deploy]
+numReplicas = 1
+restartPolicyType = "ALWAYS"

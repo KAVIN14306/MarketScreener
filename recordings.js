@@ -22,9 +22,30 @@ $('palette').onclick=()=>{
 function recordedMinutes(){
  $('body').innerHTML=`<section class=hero><h2>Saved minutes</h2><p>Angel One equity ticks received by Orbit · 09:15–15:29 IST · stored locally every 10 seconds. Missing minutes stay blank. Recorded OHLC can differ from exchange candles.</p>
  <div class=row><input id=recSym value=RELIANCE aria-label="Symbol"><input id=recDay type=date aria-label="Session"><button id=recShow>Load</button><button id=recLatest>Latest saved day</button><button id=recCsv disabled>Export CSV</button></div>
- <p id=recInfo></p><div id=recTable></div></section>`
+ <p id=recInfo></p><div id=recTable></div></section>
+ <section><h2>Opening range scanner</h2><p>Selected date above. Uses the last recorded closed minute per symbol. Check IST for stale prices. Only complete opening windows qualify.</p>
+ <div class=row><select id=orWidth aria-label="Opening minutes"><option value=5>5 min</option><option selected value=15>15 min</option><option value=30>30 min</option></select>
+ <select id=orSide aria-label="Position"><option>All</option><option>Above</option><option>Below</option><option>Inside</option></select>
+ <button id=orExport>Export scan</button></div><p id=orInfo></p><div id=orTable></div></section>`
  const info=$('recInfo'),table=$('recTable'),date=$('recDay'),sym=$('recSym'),csv=$('recCsv')
  let seq=0,follow=true
+ const width=$('orWidth'),side=$('orSide'),scanInfo=$('orInfo'),scanTable=$('orTable'),exp=$('orExport')
+ let scanId=0
+ async function scan(){
+  const id=++scanId
+  exp.disabled=true
+  try{
+   const d=await api('/opening-range?'+new URLSearchParams({date:follow?'':date.value,width:width.value}))
+   if(id!==scanId||!scanInfo.isConnected)return
+   const rows=d.rows.filter(r=>side.value==='All'||r[1]===side.value)
+   const head=['Symbol','Position','Range high','Range low','Last close','IST']
+   scanInfo.textContent=d.date+' | '+rows.length+' matches | '+d.excluded+' incomplete or waiting'
+   scanTable.innerHTML=dataTable(head,rows)
+   exp.disabled=!rows.length
+   exp.onclick=()=>wideCSV('opening-range-'+d.date,head,rows)
+  }catch{scanInfo.textContent='Scan unavailable';scanTable.replaceChildren()}
+ }
+ width.onchange=side.onchange=scan
  date.onchange=()=>{follow=!date.value}
  async function load(latest=false){
   const s=sym.value.trim().toUpperCase(),id=++seq
@@ -35,6 +56,7 @@ function recordedMinutes(){
    if(id!==seq||!info.isConnected)return
    if(latest&&d.latest&&d.day!==d.latest.slice(0,10)){follow=false;date.value=d.latest.slice(0,10);return load()}
    date.value=d.day
+   scan()
    info.textContent=s+' · '+d.rows.length+' / 375 minutes · Last saved '+(d.latest||'none')+' · Queue across all stocks '+d.pending+(d.error?' · Storage error '+d.error:'')
    const head=['IST','Open','High','Low','Close']
    table.innerHTML=dataTable(head,d.rows)

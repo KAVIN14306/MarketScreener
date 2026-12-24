@@ -70,3 +70,34 @@ def history(symbol, day):
                            (symbol, str(day), str(day)+' 23:59')).fetchall()
         latest = con.execute('SELECT max(minute) FROM candles WHERE symbol=?',(symbol,)).fetchone()[0]
     return dict(rows=rows, day=str(day), latest=latest, error=failure, pending=len(pending))
+
+
+def opening_range(day, width, now=None):
+    """Scan complete opening windows using the last closed minute per stock."""
+    if width not in (5, 15, 30):
+        raise ValueError('Invalid opening interval')
+    now = now or dt.datetime.now(zone)
+    date = dt.date.fromisoformat(day) if day else now.date()
+    start = dt.datetime.combine(date, dt.time(9,15), zone)
+    fmt = '%Y-%m-%d %H:%M'
+    first = start.strftime(fmt)
+    end = (start+dt.timedelta(minutes=width)).strftime(fmt)
+    until = min(now, start.replace(hour=15,minute=30)).strftime(fmt)
+    rows = []
+    excluded = 0
+    with closing(connect()) as con:
+        con.execute('CREATE INDEX IF NOT EXISTS by_minute ON candles(minute,symbol)')
+        query = """WITH summary AS (
+          SELECT symbol, count(CASE WHEN minute<?1 THEN 1 END) AS n,
+          max(CASE WHEN minute<?1 THEN h END) AS top,
+          min(CASE WHEN minute<?1 THEN l END) AS bottom, max(minute) AS last
+          FROM candles WHERE minute>=?2 AND minute<?3 GROUP BY symbol)
+          SELECT summary.symbol,n,top,bottom,last,c FROM summary JOIN candles
+          ON candles.symbol=summary.symbol AND candles.minute=last ORDER BY summary.symbol"""
+        for sym,n,high,low,last,close in con.execute(query,(end,first,until)):
+            if n != width or last < end:
+                excluded += 1
+                continue
+            side = 'Above' if close > high else 'Below' if close < low else 'Inside'
+            rows.append([sym,side,high,low,close,last[-5:]])
+    return dict(rows=rows, excluded=excluded, date=str(date))

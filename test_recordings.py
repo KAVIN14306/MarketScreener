@@ -16,3 +16,14 @@ with tempfile.TemporaryDirectory() as folder:
     assert not m.history('ABC','2026-12-25')['rows']
     assert not m.history('XYZ','2026-12-24')['rows']
     print('OHLC, reopen, gaps and date isolation passed')
+    for i in range(6):
+        for symbol,price in [('UP',104),('DOWN',89),('FLAT',100),('GAP',107)]:
+            if symbol=='GAP' and i==2:continue
+            m.record(symbol,t+i*60000,100 if i<5 else price)
+    m.flush()
+    now=dt.datetime(2026,12,24,9,21,tzinfo=m.zone)
+    scan=m.opening_range('',5,now)
+    assert {r[0]:r[1] for r in scan['rows']}=={'UP':'Above','DOWN':'Below','FLAT':'Inside'}
+    assert scan['excluded']==2
+    assert not m.opening_range('',5,now-dt.timedelta(minutes=1))['rows']
+    print('Breakouts, gaps, in-progress candle exclusion passed')
