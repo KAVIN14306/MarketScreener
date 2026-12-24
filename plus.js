@@ -78,6 +78,7 @@ function archiveLab(){
    let imported=new Map()
    multiPanel(panel,s,expiry,rows,()=>imported)
    recoveryPanel(panel,rows)
+   practiceDesk(panel,s,expiry,rows,()=>imported)
    const match=$('useLibrary'),msg=$('libMatch')
    match.onclick=async()=>{
     match.disabled=true
@@ -684,4 +685,117 @@ function performancePanel(out,daily,expiry){
   panel.querySelector('.equityPlot').innerHTML='<svg role="img" aria-label="Daily strategy results" viewBox="0 0 730 210"><g fill="#dce8ff" font-size="13">'+labels+'<text x="85" y="199">Start</text><text x="695" y="199" text-anchor="end">'+daily.at(-1)[0]+'</text></g><path d="M85 '+y(0)+' H695" stroke="#7090ac" stroke-dasharray="5 4"/><polygon points="85,'+y(0)+' '+points+' 695,'+y(0)+'" fill="'+color+'" opacity=".12"/><polyline points="'+points+'" fill="none" stroke="'+color+'" stroke-width="3"/>'+markers+'</svg>'
  }
  select.onchange=plot;plot()
+}
+
+function replayClock(i){
+ const n=555+i
+ return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')
+}
+function paperMinute(book,i){
+ for(const leg of book){
+  const row=leg.bars.get(replayClock(i))
+  if(leg.pending){
+   const action=leg.pending
+   leg.pending=''
+   if(!row||!(row[1]>0)){leg.status=leg.entry==null?'Flat · entry cancelled':'Open · exit cancelled';continue}
+   if(action==='Enter'){
+    leg.entry=row[1];leg.opened=replayClock(i);leg.status='Open'
+   }else if(leg.entry!=null){
+    const pnl=(row[1]-leg.entry)*leg.units-leg.fee
+    leg.net+=pnl
+    leg.trades.push([leg.label,leg.units,leg.opened,leg.entry,replayClock(i),row[1],leg.fee,+pnl.toFixed(2)])
+    leg.entry=null;leg.status='Closed'
+   }
+  }
+ }
+}
+function replayMark(leg,i){
+ const close=leg.bars.get(replayClock(i))?.[4]
+ return leg.entry==null?0:close==null?null:(close-leg.entry)*leg.units-leg.fee
+}
+function practiceDesk(panel,s,expiry,rows,source){
+ const section=document.createElement('details')
+ section.className='practiceDesk'
+ section.innerHTML=`<summary>Multi-leg replay · paper trading</summary>
+ <p>Choose up to four fixed strikes. Each action fills at the next minute open or cancels if that minute is absent. The last bar marks open positions without closing them. Loading a new session resets the ledger.</p>
+ <div class=row><label>Session <select id=prDay></select></label><label>Start IST <input id=prTime type=time value=09:30 min=09:15 max=15:28></label><label>Round trip per leg ₹ <input type=number min=0 value=0 id=prCost></label></div>
+ <div id=prSetup></div><div class=row><button id=prAdd>Add leg</button><button id=prLoad>Load replay</button></div><p id=prMessage role=status></p><div id=prScreen></div>`
+ panel.prepend(section)
+ const day=$('prDay'),setup=$('prSetup'),screen=$('prScreen'),message=$('prMessage'),load=$('prLoad')
+ for(const date of new Set(rows.map(r=>r[0])))day.add(new Option(date,date))
+ day.value=day.options[day.length-1].value
+ function add(type){
+  if(setup.children.length>=4)return
+  const line=document.createElement('div')
+  line.className='row'
+  line.innerHTML='<select aria-label="Side"><option value="-1">Sell</option><option value="1">Buy</option></select><select aria-label="Type"><option>CE</option><option>PE</option></select><select aria-label="Strike"></select><label>Lots <input type=number min=1 max=1000 value=1></label><button>Remove</button>'
+  const [,kind,strike]=line.querySelectorAll('select')
+  kind.value=type
+  kind.onchange=()=>{
+   const choices=rows.filter(r=>r[0]===day.value&&r[2]===kind.value&&r[3]).sort((a,b)=>a[1]-b[1])
+   strike.replaceChildren(...choices.map(r=>new Option(r[1],r[1])))
+   if(choices.length)strike.selectedIndex=Math.floor(choices.length/2)
+  }
+  kind.onchange()
+  line.querySelector('button').onclick=()=>line.remove()
+  setup.append(line)
+ }
+ function defaults(){setup.replaceChildren();add('CE');add('PE')}
+ defaults();day.onchange=defaults
+ $('prAdd').onclick=()=>add('CE')
+ let timer
+ function pause(){clearInterval(timer);timer=null;const b=screen.querySelector('#prPlay');if(b)b.textContent='Play'}
+ section.ontoggle=()=>{if(!section.open)pause()}
+ load.onclick=async()=>{
+  pause()
+  const date=day.value,start=$('prTime').value,fee=+$('prCost').value,library=source()
+  const specs=Array.from(setup.children,line=>Array.from(line.querySelectorAll('select,input'),x=>x.value))
+  if(!specs.length||!start||start<'09:15'||start>'15:28'||!Number.isFinite(fee)||fee<0)return message.textContent='Check the session time, fees and legs.'
+  load.disabled=true;screen.inert=true
+  message.textContent='Loading archived prices…'
+  try{
+   const book=await Promise.all(specs.map(async([side,kind,strike,lots],idx)=>{
+    if(!strike||!Number.isInteger(+lots)||+lots<1||+lots>1000)throw Error('Choose a strike and 1–1000 lots.')
+    const ref=rows.find(r=>r[0]===date&&r[1]===+strike&&r[2]===kind)
+    const raw=await api('/minute-day?'+new URLSearchParams({s,expiry,date,strike,kind}))
+    if(!raw.rows||!(raw.lot>0))throw Error('No saved prices for '+strike+kind)
+    const data=supplementDay(raw,library.get([s,expiry,strike,kind,date].join('|')),ref)
+    return {label:(idx+1)+' · '+strike+' '+kind,units:+side*data.lot*lots,bars:new Map(data.rows.map(r=>[r[0].slice(-5),r])),entry:null,net:0,trades:[],fee,status:'Ready',added:data.added||0}
+   }))
+   if(!section.isConnected)return
+   message.textContent=s+' · '+expiry+' expiry · '+date+' · '+book.reduce((a,l)=>a+l.added,0)+' supplemental leg minutes'
+   let i=+start.slice(0,2)*60 + +start.slice(3)-555
+   screen.innerHTML='<div class="row prControls"><strong id=prClock></strong><button id=prPlay>Play</button><button id=prNext>Next minute</button><select id=prSpeed aria-label="Replay speed"><option value=1000>1×</option><option value=250>4×</option><option value=100>10×</option></select><button id=prEnter>Enter flat legs</button><button id=prExit>Exit open legs</button></div><progress id=prProgress max=375></progress><div id=prLegs></div><div id=prStats></div><button id=prSave>Export closed trades</button><div id=prLedger></div>'
+   const head=['Leg','Units','In IST','Entry','Out IST','Exit','Fees','Net ₹']
+   const ledger=()=>book.flatMap(l=>l.trades).sort((a,b)=>a[4].localeCompare(b[4]))
+   function queue(action){pause();for(const l of book)if(!l.pending&&(l.entry==null)===(action==='Enter'))l.pending=action;draw()}
+   function draw(){
+    const t=replayClock(i),last=i===374
+    $('prClock').textContent=t+' IST';$('prProgress').value=i+1
+    const marks=book.map(l=>replayMark(l,i))
+    $('prLegs').replaceChildren(...book.map((l,n)=>{
+     const card=document.createElement('article')
+     card.innerHTML='<b>'+safeText(l.label)+'</b><p>'+l.units+' units · '+(l.pending?'Queued '+l.pending:l.status)+'</p><strong>'+money(l.bars.get(t)?.[4])+'</strong><p>Entry '+money(l.entry)+' · Open P&L '+money(marks[n])+'</p><button>'+(l.pending?'Cancel':l.entry==null?'Enter':'Exit')+'</button>'
+     const action=card.querySelector('button')
+     action.disabled=last
+     action.onclick=()=>{pause();l.pending=l.pending?'':l.entry==null?'Enter':'Exit';draw()}
+     return card
+    }))
+    $('prStats').innerHTML=pulseCards([['Realised ₹',money(book.reduce((a,l)=>a+l.net,0))],['Open P&L ₹',marks.includes(null)?'Unavailable':money(marks.reduce((a,v)=>a+v,0))],['Closed trades',ledger().length]])
+    $('prLedger').innerHTML=dataTable(head,ledger())
+    $('prSave').disabled=!ledger().length
+    for(const id of ['prPlay','prNext','prEnter','prExit'])$(id).disabled=last
+    if(last)pause()
+   }
+   function next(){if(!screen.isConnected||i>=374)return pause();paperMinute(book,++i);draw()}
+   $('prPlay').onclick=()=>{if(timer)return pause();$('prPlay').textContent='Pause';timer=setInterval(next,+$('prSpeed').value)}
+   $('prNext').onclick=()=>{pause();next()}
+   $('prSpeed').onchange=pause
+   $('prEnter').onclick=()=>queue('Enter')
+   $('prExit').onclick=()=>queue('Exit')
+   $('prSave').onclick=()=>wideCSV('orbit-practice-'+date,head,ledger())
+   draw()
+  }catch(e){message.textContent=e.message||'Replay unavailable'}
+  finally{load.disabled=false;screen.inert=false}
+ }
 }

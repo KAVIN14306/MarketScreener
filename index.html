@@ -66,6 +66,17 @@ header>select option{background:#19304c;color:white}
 .equityPlot{background:linear-gradient(115deg,#102139,#0e3e4a);border-radius:14px;overflow:auto}
 .equityPlot svg{display:block;width:100%;max-height:310px;min-width:460px}
 .performance details{padding:14px 0;cursor:pointer}
+#counts .practiceDesk{border:1px solid #348f94;border-radius:16px;padding:16px;margin-bottom:16px}
+.practiceDesk summary{font-size:18px;font-weight:650;cursor:pointer}
+.practiceDesk .row{margin:10px 0}
+.practiceDesk input{max-width:115px}
+#prLegs{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+#prLegs article{background:linear-gradient(130deg,#11243c,#144557);color:#fff;cursor:auto}
+#prLegs strong,#prLegs p{color:#9ef6df}
+#prLegs button,#prLoad{background:#58dfbe;color:#11273e;font-weight:600}
+#prClock{font-size:24px;letter-spacing:0}
+#prProgress{width:100%;accent-color:#159d88;margin-bottom:14px}
+#prSave{margin:12px 0}
 </style>
 <header><strong><i>◉</i> Orbit</strong><div class=toolBox><input id=toolFinder type=search placeholder="Find a tool   Ctrl K" aria-label="Find a tool" autocomplete=off><div id=toolHits hidden></div></div><button id=palette>Dark mode</button><nav id=nav></nav><input class=push id=q type=search placeholder="Search stocks  /" aria-label="Search stocks"></header>
 <main><div id=alarm role=status class=up></div><div class=row><h1 id=title>Market pulse</h1><span class=push id=stamp>Loading daily history…</span></div><div id=cards class=grid></div><div id=body></div><footer id=foot></footer></main><dialog id=detail></dialog>

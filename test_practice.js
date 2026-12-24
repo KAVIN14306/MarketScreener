@@ -1,0 +1,21 @@
+const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs')
+const ctx={}
+vm.runInNewContext(fs.readFileSync('plus.js','utf8'),ctx)
+assert.equal(ctx.replayClock(0),'09:15')
+assert.equal(ctx.replayClock(374),'15:29')
+const bars=new Map([['09:16',['',10,12,9,11]],['09:18',['',12,13,11,12]]])
+const book=[5,-5].map(units=>({units,bars,entry:null,net:0,fee:1,trades:[],pending:'Enter'}))
+ctx.paperMinute(book,1)
+assert.equal(ctx.replayMark(book[0],1),4)
+assert.equal(ctx.replayMark(book[1],1),-6)
+book[0].pending='Exit'
+ctx.paperMinute(book,2)
+assert.equal(ctx.replayMark(book[0],2),null)
+assert.equal(book[0].entry,10)
+assert.equal(book[0].pending,'')
+book[1].pending='Exit'
+ctx.paperMinute(book,3)
+assert.equal(book[1].net,-11)
+assert.equal(book[0].trades.length,0)
+assert.equal(book[1].trades.length,1)
+console.log('Paired replay, missing open, fees and independent exits passed')

@@ -224,3 +224,7 @@ Minute replay highlights observed times on a 375-minute strip. Selecting a recor
 ## Multi-leg performance report
 
 Archive lab shows a running net P&L curve and end-of-session drawdown from the prior peak including a zero starting balance. Profit factor divides positive daily net totals by the absolute value of negative daily totals. It is undefined without a losing day. Month, weekday and expiry splits include only tested days. Skips do not count as flat days. Daily results and breakdowns export separately. Intraday losses may exceed end-of-session drawdown.
+
+## Synchronized paper replay
+
+Options > Archive lab > Multi-leg replay runs up to four fixed strikes from the same contract expiry on a shared 09:15–15:29 IST clock. Load a session after choosing legs. Queue entry or exit for individual legs or groups, then advance the clock. Orders fill at the next minute open or cancel if unavailable. An absent close makes open P&L unavailable. Fees apply once per round trip. Open positions remain marked at the end and only closed trades export. Loading again resets the simulation. No broker orders are submitted.
