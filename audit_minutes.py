@@ -16,7 +16,7 @@ def audit(symbol,expiry,start,end,prior,output):
   report.append([*r,old,r[3]-old])
  with output.open('w',newline='') as f:
   w=csv.writer(f)
-  w.writerow(['Session','Strike','Type','Bars','First IST','Last IST','NSE volume','Broker volume sum','Daily open','Daily high','Daily low','Daily close','Daily OI','OI change','Previous bars','Added bars'])
+  w.writerow(['Session','Strike','Type','Bars','First IST','Last IST','NSE volume','Broker volume sum','Daily open','Daily high','Daily low','Daily close','Daily OI','OI change','NSE executions','Minimum idle minutes','Maximum extra traded minutes','Previous bars','Added bars'])
   w.writerows(report)
  print(dict(total=len(rows),daily=sum(None not in r[8:14] for r in rows),bars=sum(r[3] for r in rows),full=sum(r[3]==375 for r in rows),partial=sum(0<r[3]<375 for r in rows),missing=sum(not r[3] for r in rows),new=sum(r[-2]==0 and r[3]>0 for r in report),partial_improved=sum(0<r[-2]<375 and r[-1]>0 for r in report),added=sum(r[-1] for r in report),matching_volume=sum(r[6]==r[7] for r in rows)))
 

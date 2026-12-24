@@ -176,3 +176,7 @@ Nifty valuation reads daily NSE index history in 12-month pages through the conf
 Open Chart Studio and expand NSE index directory to sort by daily change, name, P/E or dividend yield, filter by name and export CSV. Select a row for historical daily candles, drawings and indicators. Only valid published OHLC rows are charted. Index series with only closing values can appear in the directory without a candle chart.
 
 All strikes OI → saved five-minute observations shows file-based coverage separately from the number of requests checked. A symbol counts as covered when at least one strike has one observation. Expand the table and export CSV to see the breakdown. The 75-sample column counts regular-session series without interpolating gaps. A successfully checked contract can have no returned series.
+
+## Market calendar
+
+Open Market calendar to search NSE company meetings, disclosures, IPO dates, Angel One NFO expiries and Economic Times headlines. Latest news clears date filters. Export CSV saves the filtered list. The combined snapshot refreshes on access after 15 minutes. Check source times before using cached entries. The policy schedule is static and uses meeting end dates in each authority's local calendar.

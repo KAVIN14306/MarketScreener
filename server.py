@@ -93,7 +93,10 @@ class Handler(BaseHTTPRequestHandler):
   q=parse_qs(u.query);s=q.get('s',[''])[0]
   mime='application/json'
   try:
-   if name=='/nse-indices':data=json.dumps(nse_indices.snapshot(),allow_nan=False).encode()
+   if name=='/market-events':
+    import market_events
+    data=json.dumps(market_events.snapshot()).encode()
+   elif name=='/nse-indices':data=json.dumps(nse_indices.snapshot(),allow_nan=False).encode()
    elif name=='/oi5-progress':data=json.dumps(option_samples.progress()).encode()
    elif name=='/oi5-series':data=json.dumps(option_samples.series(q['date'][0],s,q['expiry'][0],q['strike'][0])).encode()
    elif name=='/valuation':data=json.dumps(valuation.read(),allow_nan=False).encode()
@@ -144,7 +147,7 @@ class Handler(BaseHTTPRequestHandler):
    elif name=='/quotes':
     d=json.loads(path.read_bytes())
     data=json.dumps({a[0]:[a[1],a[10]] for a in d['rows'] if a[11]=='Angel One'}).encode()
-   elif name in ('/','/strikes.js','/wide.js','/studio.js','/portfolio.js','/radar.js','/derivatives.js','/clearing.js','/plus.js','/pulse.js','/strategy.js','/bots.js','/insights.js','/research.js','/index.html','/app.js','/pro.js','/quotes.js'):
+   elif name in ('/','/events.js','/strikes.js','/wide.js','/studio.js','/portfolio.js','/radar.js','/derivatives.js','/clearing.js','/plus.js','/pulse.js','/strategy.js','/bots.js','/insights.js','/research.js','/index.html','/app.js','/pro.js','/quotes.js'):
     f=root/('index.html' if name=='/' else name[1:])
     data=f.read_bytes();mime='text/html' if f.suffix=='.html' else 'text/javascript'
    else:return self.send_error(404)

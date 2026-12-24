@@ -23,3 +23,7 @@ Scope is the 51 entries on the [Phoenix public guide index](https://phoenixscree
 ## Data notes
 
 Nifty membership comes from Nifty Indices constituent CSV files. Industry labels outside the Nifty 500 can be missing. Morning Brief uses Yahoo Finance daily bars, NSE archives and local feeds. Securities with missing data are omitted from averages. A 252-bar range needs 252 observations. The quality score combines RS, relative volume, trend, close above resistance and candle close location. It is not a probability. Journal notes, named lists and OI samples remain in the browser. Option refresh clears strategy legs after confirmation.
+
+## Market calendar update
+
+Orbit combines exchange events, IPO deadlines, NFO expiry groups, linked market headlines and selected RBI and Fed meetings. Sources include https://www.rbi.org.in/Scripts/FS_PressRelease.aspx?prid=62422 and https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm. This covers a limited schedule and recent snapshots. Full economic releases and historical news search remain open.
