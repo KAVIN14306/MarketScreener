@@ -1,3 +1,4 @@
+import clearing
 """Read-only quote consumer. Simulated positions are stored locally."""
 import datetime as dt,time,json,csv,io,zipfile,threading,math,re,uuid
 from functools import lru_cache
@@ -17,16 +18,16 @@ def catalog(day):
    if expiry<day or lot<=0:continue
   except ValueError:continue
   key=ex+'-'+x['token']
-  out[key]=dict(key=key,exchange=ex,symbol=x['symbol'],name=x['name'],expiry=str(expiry),lot=lot,kind=kind)
+  out[key]=dict(key=key,exchange=ex,symbol=x['symbol'],name=x['name'],expiry=str(expiry),lot=lot,kind=kind,strike=float(x['strike'])/100 if kind.startswith('OPT') else None)
  return out
 
 def search(ex,kind,q):
  q=q.strip().upper()
  matches=[c for c in catalog(today()).values() if c['exchange']==ex and c['kind'].startswith(kind) and c['symbol'].startswith(q)]
- return sorted(matches,key=lambda c:(c['name']!=q,c['expiry'],c['symbol']))[:100]
+ return [dict(c,point=clearing.point(c)) for c in sorted(matches,key=lambda c:(c['name']!=q,c['expiry'],c['symbol']))[:100]]
 
 def quote(c):
- if c!=catalog(today()).get(c['key']):raise ValueError('Expired or changed contract')
+ if any(c.get(k)!=catalog(today()).get(c['key'],{}).get(k) for k in ('symbol','expiry','lot','name','kind')):raise ValueError('Expired or changed contract')
  token=c['key'].split('-')[1]
  x=quotes([token],c['exchange'])[0]
  if str(x['symbolToken'])!=token or x['tradingSymbol']!=c['symbol']:raise ValueError('Instrument mismatch')
@@ -83,11 +84,26 @@ def build(d,c):
   if not (0<=x<=m) or (x==0 and not zero) or (integer and not x.is_integer()):raise ValueError(k)
   return int(x) if integer else x
  if d['side'] not in (-1,1) or d['mode'] not in ('Above','Below','Channel','Manual'):raise ValueError()
- return dict(id=uuid.uuid4().hex,contract=c,mode=d['mode'],side=d['side'],lots=val('lots',1000,True),point=c['lot'] if c['exchange']=='NFO' else val('point',1e7),fees=val('fees',1e7,zero=True),level=val('level',1e9) if d['mode'] in ('Above','Below') else 0,stop=val('stop',100),target=val('target',10000),trail=val('trail',100),loss=val('loss',1e10),cooldown=val('cooldown',86400),hold=val('hold',1440),bars=val('bars',120,True),limit=val('limit',100,True),active=True,net=0,count=0,status='Waiting')
+ return dict(id=uuid.uuid4().hex,contract=c,mode=d['mode'],side=d['side'],lots=val('lots',1000,True),point=clearing.point(c) or val('point',1e7),fees=val('fees',1e7,zero=True),level=val('level',1e9) if d['mode'] in ('Above','Below') else 0,stop=val('stop',100),target=val('target',10000),trail=val('trail',100),loss=val('loss',1e10),cooldown=val('cooldown',86400),hold=val('hold',1440),bars=val('bars',120,True),limit=val('limit',100,True),active=True,net=0,count=0,status='Waiting')
 
 def action(d):
  op=d['action']
- if op=='start':
+ if op=='settle':
+  with lock:
+   r=book['rules'][d['id']]
+   if 'entry' not in r or r['contract']['expiry']>=str(today()):raise ValueError()
+   opened=r['opened']
+  c=r['contract']
+  ref=clearing.official(c) if d.get('official') else clearing.value(d['reference'])
+  result=clearing.payoff(c,r['entry'],ref,r['side'],r['lots'],r['fees'],r['point'])
+  with lock:
+   if 'entry' not in r or r['opened']!=opened:raise ValueError()
+   now=time.time()
+   method='NSE final' if d.get('official') else 'Manual scenario'
+   fill(r,dict(price=result['exit'],time=c['expiry'],ts=now),method)
+   r.update(active=False,settlement=result,status=method)
+   persist()
+ elif op=='start':
   c=catalog(today())[d['key']]
   if c['symbol']!=d['symbol']:raise ValueError('Contract changed')
   r=build(d,c)
@@ -131,29 +147,3 @@ def run():
     persist()
    time.sleep(1.5)
   time.sleep(6)
-
-def minutes(token,date):
- day=dt.date.fromisoformat(date)
- if not token.isdigit() or not dt.date(2024,7,8)<=day<today():raise ValueError()
- # Resolve the token from that session's exchange file, never today's symbol mapping.
- daily(day)
- f=cache/day.strftime('%Y%m%d')
- with zipfile.ZipFile(f) as z, z.open(z.namelist()[0]) as raw:
-  contract=next(r for r in csv.DictReader(io.TextIOWrapper(raw,encoding='utf-8-sig')) if r['TradDt']==date and r['FinInstrmId']==token and r['OptnTp'] in ('CE','PE'))
- name='minute_'+day.strftime('%Y%m%d')+'_'+token+'.json'
- if (cache/name).exists():return json.loads((cache/name).read_bytes())
- data=angel.call('get_candle_data',exchange='NFO',symboltoken=token,interval='ONE_MINUTE',fromdate=date+' 09:15',todate=date+' 15:30').get('data') or []
- rows=[[x[0][:16].replace('T',' '),*x[1:6]] for x in data if x[0][:10]==date and '09:15'<=x[0][11:16]<'15:30']
- if not rows:return dict(error='No one-minute broker history. Import a matching CSV below.')
- if any(float(x[2])>float(contract['HghPric'])+.011 or float(x[3])<float(contract['LwPric'])-.011 for x in rows):return dict(error='Prices outside the NSE session range. Data rejected.')
- result=dict(symbol=contract['TckrSymb'],expiry=contract['XpryDt'],strike=float(contract['StrkPric']),type=contract['OptnTp'],lot=int(float(contract['NewBrdLotQty'])),rows=rows)
- with lock:save(name,result)
- return result
-
-def minute_day(symbol,expiry,strike,kind,date):
- day=dt.date.fromisoformat(date)
- if not dt.date(2024,7,8)<=day<today() or date>expiry:raise ValueError()
- daily(day)
- with zipfile.ZipFile(cache/day.strftime('%Y%m%d')) as z,z.open(z.namelist()[0]) as raw:
-  match=next(r for r in csv.DictReader(io.TextIOWrapper(raw,encoding='utf-8-sig')) if r['TckrSymb']==symbol and r['XpryDt']==expiry and r['OptnTp']==kind and kind in ('CE','PE') and float(r['StrkPric'])==float(strike))
- return minutes(match['FinInstrmId'],date)

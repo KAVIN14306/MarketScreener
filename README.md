@@ -88,10 +88,26 @@ Play reveals one observation per second at 1x. Long, Short and Exit simulate at 
 
 ## Derivatives desk
 
-Select NFO or MCX and Futures or Options. Enter a trading symbol prefix and choose Find contracts. Search returns up to 100 matches. Narrow the prefix for additional strikes. Check expiry, side, number of lots and costs. For NFO the instrument master supplies the lot multiplier. MCX requires the verified INR change per one price point per lot. A wrong multiplier changes the simulated result.
+Select NFO or MCX and Futures or Options. Enter a trading symbol prefix and choose Find contracts. Search returns up to 100 matches. Narrow the prefix for additional strikes. Check expiry, side, number of lots and costs. For NFO the instrument master supplies the lot multiplier. MCX uses a symbol reference table for INR per quoted point per lot. Unknown symbols require manual entry. A wrong multiplier changes the simulated result.
 
-Manual tickets and automated paper rules use an independent local ledger in cache/paper_derivatives.json. No broker order API is used. Cash and margin are not reserved. Exit before expiry. Expired open tickets become inactive and unsettled. The app does not simulate funds, exercise, physical delivery, slippage, order-book liquidity or automatic session closing.
+Manual tickets and automated paper rules use an independent local ledger in cache/paper_derivatives.json. No broker order API is used. Cash and margin are not reserved. Expired open tickets become inactive until a paper settlement is recorded. The app does not simulate funds, exercise, physical delivery, slippage, order-book liquidity or automatic session closing.
 
 Bots poll while the server runs. Quotes older than 45 seconds are ignored. Each active contract adds polling latency. Above and Below test a level on fresh quotes. Channel compares against the prior N first-observed minute samples in the same session. Risk controls include price stop, target, trailing stop, holding time, total entries, cooldown and a cumulative per-rule loss cap. All exits require fresh observations. Gaps, outages and sampling can cause a larger loss. Stop an idle rule or use Exit & stop for an open rule. Rules persist across server restarts.
 
 Checks include `python -m unittest test_derivatives` and `node test_minutes.js`.
+
+### Margin estimates and expiry
+
+In Derivatives desk select exchange, contract, lots and direction. Use the current limit price or edit the scenario price. Estimate margin uses the selected leg when the basket is empty. Otherwise only the listed legs are submitted. The local interface accepts up to 20 legs. Estimates call Angel One SmartAPI estimate_margin, never the order API. Results depend on the product, price, contract and broker rules at request time. No cash is blocked and paper positions are not checked against a collateral balance.
+
+Preview settlement uses the selected entry, costs and a final reference price. For options the reference is the underlying settlement price. The terminal premium is intrinsic value. For futures enter the final contract price. For individual stock expiry the signed delivery illustration is separate from P&L. No physical transfer, daily variation margin, exercise fees, taxes, penalties or MCX futures devolvement are posted. An expired paper ticket can be closed once from its row. NFO can use the expiry-day NSE archive after matching contract ID, expiry, instrument, lot and strike where applicable. Manual final prices are labelled as scenarios. MCX requires a manual final reference. Check the reference before confirming.
+
+MCX point values in clearing.py are a static mapping, not live exchange specifications. They include values inferred from the published commodity calculator using normal margin divided by the quoted price and margin fraction, rounded to the corresponding contract multiple. Recheck the reference when trading units change. Options use the corresponding underlying point value.
+
+References include [Angel One margin API](https://smartapi.angelone.in/docs/ResponseStructure), [NSE Clearing settlement prices](https://www.nseclearing.in/clearing-settlement/equity-derivatives/settlement-price), [commodity calculator](https://zerodha.com/margin-calculator/Commodity/), [commodity units](https://support.zerodha.com/category/trading-and-markets/trading-faqs/general/articles/how-can-i-trade-commodity-options-in-zerodha) and [cardamom specification](https://upstox.com/commodity-market-trading/mcx-cardamom-price/).
+
+### Historical minute coverage
+
+Minute replay → Expired minute archive takes one underlying and expiry plus a start and end date. Leave both strike bounds empty for all traded strikes. Both includes calls and puts. The server runs one batch at a time, pausing between requests. Stop requests take effect between calls. Run the same selection to reuse complete sessions and retry gaps. The latest job replaces the previous report. Cached bars remain in the local cache directory. Reports include unreadable archive days such as weekends. Coverage CSV exports the visible filter. The 375-minute threshold is a regular-session benchmark. Illiquid contracts, short sessions and missing provider data can all produce fewer bars. No missing prices are synthesized.
+
+The licensed CSV library accepts plain UTF-8 files up to 25 MB each. Columns are symbol,expiry,strike,type,lot,timestamp,open,high,low,close,volume. Use ISO expiry dates and ascending IST timestamps per contract and session. Local imports are stored in browser IndexedDB and kept separate from broker data. Only import market data you have permission to use. Select a row to replay. The library does not verify the contract against the exchange.

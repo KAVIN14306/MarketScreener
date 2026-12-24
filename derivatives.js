@@ -1,8 +1,8 @@
 function derivativesDesk(){
- $('body').innerHTML=`<section class=hero><strong>Derivatives desk · Paper only</strong><p>Angel One quotes · No broker orders. Each ticket is independent. No margin, funding, delivery, settlement or portfolio cash checks. Positions do not automatically settle. Close before expiry.</p></section>
+ $('body').innerHTML=`<section class=hero><strong>Derivatives desk · Paper only</strong><p>Angel One quotes · No broker orders. Each ticket is independent. Margin preview only. Expired positions require a paper settlement below. No funding or physical delivery.</p></section>
  <section><div class=row><select id=dxExchange><option>NFO</option><option>MCX</option></select><select id=dxKind><option value=FUT>Futures</option><option value=OPT>Options</option></select><input id=dxSearch placeholder="Symbol prefix" value=NIFTY><button id=dxFind>Find contracts</button><select id=dxContract aria-label="Contract"></select><button id=dxRefresh>Quote</button></div><p id=dxQuote></p><div class=row><select id=dxMode><option value=Manual>Manual paper fill</option><option value=Above>Bot · price ≥ level</option><option value=Below>Bot · price ≤ level</option><option value=Channel>Bot · channel breakout</option></select><select id=dxSide><option value=1>Long</option><option value=-1>Short</option></select>${field('dxlots','Lots',1)}${field('dxpoint','₹ / point / lot')}${field('dxfees','Round trip costs ₹',0)}</div>
  <div id=dxBot><p>Channel uses the first observed quote each minute against the previous N samples. Level rules can enter immediately. Re-entry requires a fresh qualifying quote after cooldown.</p><div class=row>${[['level','Entry level',0],['bars','Channel N',10],['stop','Stop %',2],['target','Target %',5],['trail','Trail %',3],['loss','Rule loss cap ₹',2000],['hold','Hold minutes',45],['limit','Total entries',2],['cooldown','Cooldown sec',120]].map(([id,l,v])=>field('dx'+id,l,v)).join('')}</div></div>
- <p>MCX requires the contract’s rupee value per quoted point per lot. Verify it before simulation. Bots run while the local server is running. Polling can miss price moves. Risk exits need fresh quotes. No automatic session close.</p><button id=dxStart>Simulate entry</button> <span id=dxMsg role=status></span></section><section><h2>Paper positions & rules</h2><div id=dxRules></div><h2>Simulated fills · IST</h2><div id=dxFills></div></section>`
+ <p>Point values come from the NFO lot size or Orbit’s MCX reference table. Verify contract specifications before simulation. Bots run while the local server is running. Polling can miss price moves. Risk exits need fresh quotes. No automatic session close.</p><button id=dxStart>Simulate entry</button> <span id=dxMsg role=status></span></section><section><h2>Paper positions & rules</h2><div id=dxRules></div><h2>Simulated fills · IST</h2><div id=dxFills></div></section>`
  const box=$('dxRules'),msg=$('dxMsg'),select=$('dxContract'),info=$('dxQuote')
  let contracts=[],ticket=0
  const selected=()=>contracts[select.selectedIndex]
@@ -22,13 +22,16 @@ function derivativesDesk(){
    const q=await api('/contract-quote?s='+c.key)
    if(!box.isConnected||id!==ticket)return
    info.textContent=c.symbol+' · '+c.expiry+' · lot '+c.lot+' · ₹'+money(q.price)+' · '+q.time+' IST · '+(q.fresh?'Fresh':'Stale · fills disabled')
+   $('clPrice').value=q.price
+   $('clPrice').dispatchEvent(new Event('input',{bubbles:true}))
    $('dxStart').disabled=!q.fresh
   }catch{if(id===ticket)info.textContent='No broker quote. Try a different contract or refresh.'}
  }
  function change(){
   const c=selected()
-  $('dxpoint').disabled=c?.exchange==='NFO'
-  $('dxpoint').value=c?.exchange==='NFO'?c.lot:''
+  $('dxpoint').disabled=!!c?.point
+  $('clPrice').value=''
+  $('dxpoint').value=c?.point||''
   quote()
  }
  async function find(){
@@ -49,7 +52,9 @@ function derivativesDesk(){
   const rules=Object.values(book.rules).reverse()
   box.innerHTML=rules.map(r=>{
    const open=r.entry!=null,pnl=open?(r.price-r.entry)*r.side*r.point*r.lots-r.fees:0
-   return '<section><b>'+safeText(r.contract.symbol)+' · '+r.mode+' · '+(r.side>0?'Long ':'Short ')+r.lots+' lots</b> · '+(open?'Entry ₹'+money(r.entry)+' · Mark ₹'+money(r.price)+' · Open P&L ₹'+money(pnl):r.active?'Waiting':'Finished')+' · Realised ₹'+money(r.net)+'<p>'+safeText(r.status)+' · '+r.count+' entries · ₹'+money(r.point)+'/point/lot'+(r.mode==='Manual'?'':' · level '+r.level+' · SL '+r.stop+'% · target '+r.target+'% · trail '+r.trail+'%')+'</p>'+(r.active?'<button data-id="'+r.id+'" data-action="'+(open?'close':'stop')+'">'+(open?'Exit & stop':'Stop bot')+'</button>':'')+'</section>'
+   const expired=r.contract.expiry<new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Kolkata'})
+   const settle=open&&expired?'<p>Expired · final underlying or futures reference required</p>'+(r.contract.exchange==='NFO'?'<button data-action="settle" data-official="yes" data-id="'+r.id+'">Settle with NSE final</button>':'')+'<button data-action="settle" data-id="'+r.id+'">Manual paper settlement</button>':''
+   return '<section>'+settle+'<b>'+safeText(r.contract.symbol)+' · '+r.mode+' · '+(r.side>0?'Long ':'Short ')+r.lots+' lots</b> · '+(open?'Entry ₹'+money(r.entry)+' · Mark ₹'+money(r.price)+' · Open P&L ₹'+money(pnl):r.active?'Waiting':'Finished')+' · Realised ₹'+money(r.net)+'<p>'+safeText(r.status)+(r.settlement?' · Reference ₹'+money(r.settlement.reference)+' · Exit ₹'+money(r.settlement.exit)+' · Share obligation '+r.settlement.shares+' · Delivery cash ₹'+money(r.settlement.deliveryCash):'')+' · '+r.count+' entries · ₹'+money(r.point)+'/point/lot'+(r.mode==='Manual'?'':' · level '+r.level+' · SL '+r.stop+'% · target '+r.target+'% · trail '+r.trail+'%')+'</p>'+(r.active&&!expired?'<button data-id="'+r.id+'" data-action="'+(open?'close':'stop')+'">'+(open?'Exit & stop':'Stop bot')+'</button>':'')+'</section>'
   }).join('')||'No simulated contracts yet.'
   $('dxFills').innerHTML=dataTable(['Time','Contract','Event','Signed lots','Price ₹','Net ₹','Ticket'],book.fills.map(r=>[...r.slice(0,6),r[6].slice(0,8)]))
  }
@@ -69,7 +74,19 @@ function derivativesDesk(){
   if(payload.point<=0){msg.textContent='Enter the verified ₹ per point per lot.';return}
   e.target.disabled=true;await send(payload);if(box.isConnected)quote()
  }
- box.onclick=e=>{if(e.target.dataset.id)send({...e.target.dataset})}
+ box.onclick=e=>{
+  const d={...e.target.dataset}
+  if(!d.id)return
+  if(d.action==='settle'){
+   if(!d.official){
+    const ref=Number(prompt('Final reference price for this simulation (underlying for options). No physical delivery.'))
+    if(!(ref>0))return
+    d.reference=ref
+   }
+   if(!confirm('Close this expired paper position using '+(d.official?'NSE settlement data':d.reference)+'? This records a simulated fill.'))return
+  }
+  send(d)
+ }
  $('dxMode').onchange=toggle;select.onchange=change;$('dxRefresh').onclick=quote;$('dxFind').onclick=find
  $('dxExchange').onchange=()=>{$('dxSearch').value=$('dxExchange').value==='MCX'?'GOLD':'NIFTY';find()}
  $('dxKind').onchange=find
@@ -78,7 +95,7 @@ function derivativesDesk(){
   try{render(await api('/paper-derivatives'))}catch{msg.textContent='Ledger unavailable'}
   if(box.isConnected)setTimeout(()=>{if(box.isConnected)poll()},7000)
  }
- toggle();find();poll()
+ clearingTools(selected);toggle();find();poll()
 }
 function validMinutes(rows,date){
  if(!rows.length||rows.length>375)throw Error('Expected 1–375 bars.')
@@ -156,6 +173,13 @@ function minuteDesk(seed){
  }
  $('mrLoad').onclick=()=>load()
  $('mrFile').onchange=e=>{if(e.target.files[0])load(e.target.files[0])}
+ archiveTools(load)
+ localMinutes(panel,d=>{
+  reset()
+  for(const [k,v] of Object.entries({Symbol:d.symbol,Expiry:d.expiry,Date:d.date,Strike:d.strike,Kind:d.type,Lot:d.lot}))$('mr'+k).value=v
+  status.textContent=d.id.split('|').join(' / ')+' · Local CSV · '+d.rows.length+' minutes'
+  replay(d.rows,d.lot);status.scrollIntoView()
+ })
  load()
 }
 if(typeof module!=='undefined')module.exports={validMinutes}
