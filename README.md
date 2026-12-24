@@ -69,3 +69,13 @@ Chart Studio supports 5, 15, 30 and 60 minute bars. Angel One five-minute histor
 Portfolio Lab accepts up to ten NSE symbols. Drag signal cards into Entry or Exit or use the add buttons. Edit the comparisons and select all or any entry conditions. Any exit condition can close a position. Save setup stores one configuration locally. Simulations use daily history only and do not activate automation. Each symbol has a separate equal starting allocation. Signals at close fill at the next available open with whole shares and user-specified basis points charged on each side. The comparison buys at the first available open. Both curves mark holdings at close and carry prior values across gaps. Returns are price-only, without slippage, taxes beyond entered costs, or dividends. Selected symbols introduce selection bias. Data before the selected period can warm up indicators. A partial session can affect the final valuation.
 
 Run `node test_portfolio.js` to check fills, fees, date boundaries, benchmark and drawdown.
+
+## IPO tracker, Pre-market and Sentiment
+
+IPO tracker uses NSE current issues and the upcoming calendar. The calendar can return no rows. Dates classify the issue window in IST and do not verify whether orders are accepted. Closed records come only from previously captured current issues. Stars are local to the browser. Pre-market shows the NSE all-series auction with final or indicative prices, relative gaps and buy minus sell quantity divided by total quantity. Check the displayed auction timestamp. Sentiment measures breadth among traded symbols in the rolling Orbit snapshot, including ETFs. The institutional flow panel has its own date.
+
+## Options research
+
+Option chain offers six same-expiry presets, adjustable lots, net Greeks and expiry payoff over nonnegative spot prices. Expired options includes a two-to-eight-leg daily replay on the existing 2–15 calendar day archive. It uses the first underlying close for preset selection and defaults to the following session. Choose entry open or close and a shared exit date. Only dates observed across all legs contribute to the marked P&L and drawdown. Costs are subtracted once. Expiry uses intrinsic value. Independent quotes may not represent simultaneous fills. A strictly positive or negative payoff everywhere triggers an inconsistency warning. Selection requires expiry-day volume and introduces hindsight bias. No broker orders, margin, slippage or physical delivery are simulated.
+
+Run `node test_strategy.js` and `python -m unittest test_pulse` for the new checks.

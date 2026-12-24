@@ -110,6 +110,7 @@ async function loadSeries(){
  $('pick').onchange=chooseSeries
  for(let id of ['side','lots','fees'])$(id).oninput=simulate
  chooseSeries()
+ multiArchive(target,d,expiry,spot)
  }catch{if(ticket===request)target.textContent='Unable to load the archive. Verify expiry, symbol and connection.'}
 }
 function chooseSeries(){

@@ -1,0 +1,22 @@
+const assert=require('node:assert/strict')
+const {expiryRisk,basketReplay,presetParts}=require('./strategy')
+const c=[100,'CE',10,6],p=[100,'PE',10,4]
+const straddle=expiryRisk([[c,1],[p,1]])
+assert.equal(straddle.min,-100)
+assert.equal(straddle.max,Infinity)
+assert.deepEqual(straddle.roots,[90,110])
+assert.equal(expiryRisk([[c,-1]]).min,-Infinity)
+const spread=expiryRisk([[c,1],[[110,'CE',10,2],-1]],10)
+assert.deepEqual([spread.max,spread.min,...spread.roots],[50,-50,105])
+const rows=[80,90,100,110,120].flatMap(k=>['CE','PE'].map(t=>[k,t]))
+assert.equal(presetParts(rows,100,'Iron condor').length,4)
+const data=[[100,'CE',[['a',6,5,0,101,10],['b',5,4,0,100,10],['c',2,0,0,115,10]]],[100,'PE',[['a',4,3,0,101,10],['c',1,0,0,115,10]]]]
+const play=(start='a',close=false)=>basketReplay(data,[[0,1],[1,1]],start,'c','c',5,close)
+assert.deepEqual(play().path,[['a',-10,-10,-25],['c',90,-40,45]])
+assert.equal(play().skipped,1)
+assert.equal(play().dd,-25)
+assert.equal(play('a',true).path.at(-1).at(-1),65)
+assert.throws(()=>play('b'))
+data[0][2][1][5]=20
+assert.throws(()=>play())
+console.log('Option checks passed')
