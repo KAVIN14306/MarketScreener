@@ -1,5 +1,5 @@
 from market import *
-import minute_store
+import minute_store,mwpl
 import nse_indices,option_samples,valuation,strike_oi,exchange_changes
 import scheduled,oi_history,intraday_oi,seasonal
 import annual,derivatives,minute_archive,clearing
@@ -94,7 +94,11 @@ class Handler(BaseHTTPRequestHandler):
   q=parse_qs(u.query);s=q.get('s',[''])[0]
   mime='application/json'
   try:
-   if name=='/day-baseline':
+   if name=='/tick-progress':
+    report_path=cache/'tick_progress.json'
+    data=report_path.read_bytes() if report_path.exists() else b'{}'
+   elif name=='/mwpl':data=json.dumps(mwpl.snapshot(),allow_nan=False).encode()
+   elif name=='/day-baseline':
     from insights import day_baseline
     data=json.dumps(day_baseline(q['date'][0]),allow_nan=False).encode()
    elif name=='/opening-range':data=json.dumps(minute_store.opening_range(q.get('date',[''])[0],int(q.get('width',['15'])[0]))).encode()
@@ -172,6 +176,7 @@ if __name__=='__main__':
  srv=ThreadingHTTPServer(('127.0.0.1',8765),Handler)
  threading.Thread(target=valuation.run,daemon=True).start()
  threading.Thread(target=strike_oi.run,daemon=True).start()
+ threading.Thread(target=mwpl.run,daemon=True).start()
  threading.Thread(target=exchange_changes.run,daemon=True).start()
  threading.Thread(target=intraday_oi.run,daemon=True).start()
  threading.Thread(target=seasonal.run,daemon=True).start()

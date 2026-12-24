@@ -228,3 +228,9 @@ Archive lab shows a running net P&L curve and end-of-session drawdown from the p
 ## Synchronized paper replay
 
 Options > Archive lab > Multi-leg replay runs up to four fixed strikes from the same contract expiry on a shared 09:15–15:29 IST clock. Load a session after choosing legs. Queue entry or exit for individual legs or groups, then advance the clock. Orders fill at the next minute open or cancel if unavailable. An absent close makes open P&L unavailable. Fees apply once per round trip. Open positions remain marked at the end and only closed trades export. Loading again resets the simulation. No broker orders are submitted.
+
+## Exchange limits and independent archive checks
+
+Surveillance > F&O ban shows the two most recent available NSE combined reports. Usage uses futures-equivalent OI. The next-day field is the exchange value. The 80 percent view is a display filter. Verify dates before relying on cached data.
+
+For research only, public_ticks.py streams the five public vaibhav9401/nifty-raw-ticks-YYYY-MM-DD Kaggle datasets for Dec 16–22, 2026. Network transfer is approximately 14.5 GB. Use only once per workspace. Install DuckDB for the optional local reader. Run tick_supplement.py --watch to compare available snapshots every three minutes while inputs change. It stops after all five files finish or after an hour without file changes. Archive lab shows the last comparison for NIFTY Dec 22. The output cache/nifty_tick_supplement.csv can be used with the licensed CSV panel after review. These are sampled trade updates, not a complete exchange tape. The check assumes UTC source timestamps, matches contract metadata, filters out overlapping broker minutes, rejects inconsistent last quantities and applies NSE price and execution bounds. No broker data is overwritten. A gap may simply represent no trades.

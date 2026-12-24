@@ -593,6 +593,20 @@ function recoveryPanel(panel,rows){
  const el=document.createElement('section')
  panel.prepend(el)
  el.innerHTML='<div class=row><h2>Session coverage</h2><button id=allDates>All days</button><button id=coverageCsv>Export summary</button></div><p>Select a date to filter the archive table. Teal shows recorded minutes. Unobserved time includes periods without trades.</p><div id=coverageCards></div><div class=row><button id=useLibrary>Match saved CSV library</button><span id=libMatch role=status></span></div>'
+ if($('asym').value.trim().toUpperCase()==='NIFTY'&&$('aexp').value==='2026-12-22'){
+  const progress=document.createElement('details')
+  el.append(progress)
+  async function checkTicks(){
+   if(!progress.isConnected)return
+   try{
+    const d=await api('/tick-progress')
+    if(!d.rows)return
+    progress.innerHTML='<summary>Independent tick check | '+d.added+' supplemental minutes</summary><p>Kaggle public snapshots by vaibhav9401. Last comparison '+new Date(d.updated*1000).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST. Last trade is the latest matched timestamp, not proof of uninterrupted coverage. Gap hits require further checks. Broker records stay unchanged.</p>'+dataTable(['Date','File','Last trade IST','Matched partial contracts','Gap hits','Accepted'],d.rows)
+   }catch{progress.textContent='Tick comparison unavailable'}
+   if(progress.isConnected)setTimeout(checkTicks,90000)
+  }
+  checkTicks()
+ }
  const summary=sessionSummary(rows)
  const cards=$('coverageCards')
  $('coverageCsv').onclick=()=>wideCSV('orbit-coverage',['Date','Contracts','Minutes','Complete','Partial','Absent','Short at execution limit'],summary)

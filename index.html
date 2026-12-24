@@ -77,6 +77,11 @@ header>select option{background:#19304c;color:white}
 #prClock{font-size:24px;letter-spacing:0}
 #prProgress{width:100%;accent-color:#159d88;margin-bottom:14px}
 #prSave{margin:12px 0}
+#limitTabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px}
+#limitTabs button{text-align:left;background:#122e48;color:#d4ebfa;border-radius:14px;padding:14px;border:2px solid transparent}
+#limitTabs button[aria-pressed=true]{border-color:#14cfa8;background:#104656}
+#limitTabs strong{display:block;color:#82f5da;margin-top:8px}
+#limitRows .scroll{max-height:380px}
 </style>
 <header><strong><i>◉</i> Orbit</strong><div class=toolBox><input id=toolFinder type=search placeholder="Find a tool   Ctrl K" aria-label="Find a tool" autocomplete=off><div id=toolHits hidden></div></div><button id=palette>Dark mode</button><nav id=nav></nav><input class=push id=q type=search placeholder="Search stocks  /" aria-label="Search stocks"></header>
 <main><div id=alarm role=status class=up></div><div class=row><h1 id=title>Market pulse</h1><span class=push id=stamp>Loading daily history…</span></div><div id=cards class=grid></div><div id=body></div><footer id=foot></footer></main><dialog id=detail></dialog>

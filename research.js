@@ -79,6 +79,7 @@ async function fundamentals(){
 async function surveillance(k){
  $('body').innerHTML='<section><div class=row>'+['Ban','ASM','GSM'].map(v=>btn(v==='Ban'?'F&O ban':v,"surveillance('"+v+"')",k===v)).join(' ')+'<input id=regQuery placeholder="Filter securities"></div><div id=regs>Checking NSE report…</div></section>'
  let el=$('regs')
+ if(k==='Ban')mwplDesk(el)
  el.insertAdjacentHTML('afterend','<details><summary>Membership changes · saved reports</summary><div id=regHistory></div></details>')
  const log=$('regHistory')
  api('/exchange-changes?s='+k).then(x=>{
@@ -139,4 +140,37 @@ function simulate(){
  })
  let pnl=path.at(-1)[6]
  $('bt').innerHTML='<section class=hero><small>Simulated net P&L · '+units+' units</small><br><strong>₹'+money(pnl)+'</strong><p>Entry at reported open. Exit at close or intrinsic value using final underlying settlement. Includes entered costs only. No margin or delivery modelling.</p></section>'+dataTable(['Traded date','Open','Close','Final settlement','Volume','Exit value','Net P&L ₹'],path.map(r=>[...r.slice(0,6),money(r[6])]))
+}
+async function mwplDesk(host){
+ const card=document.createElement('section')
+ host.before(card)
+ card.textContent='Reading NSE combined open interest…'
+ try{
+  const d=await api('/mwpl')
+  if(!card.isConnected)return
+  if(!d.rows.length)throw Error()
+  const restricted=r=>r[3]==='No Fresh Positions'
+  card.innerHTML=`<div class=row><h2>Position limits · MWPL</h2><button class=push>Export CSV</button></div>
+  <p>NSE combined report ${d.date} · Change in percentage points vs ${d.prior||'unavailable'}. Usage is futures-equivalent OI divided by MWPL. The next-day limit comes directly from NSE.</p>
+  <div id=limitTabs></div><p><input type=search placeholder="Find symbol" aria-label="MWPL symbol"> <select aria-label="Sort MWPL"><option>Highest usage</option><option>Largest increase</option><option>Largest decrease</option></select></p><div id=limitRows></div>`
+  const groups=[['All stocks',()=>true],['No fresh positions',restricted],['Usage ≥ 80%',r=>r[1]>=80],['Rising usage',r=>r[2]>0]]
+  const head=['Symbol','Used %','Change pp','Next day limit','MWPL','Futures-equivalent OI','Raw OI']
+  const input=card.querySelector('input'),sort=card.querySelector('select')
+  let active=0
+  const tabs=$('limitTabs'),table=$('limitRows')
+  function draw(){
+   tabs.innerHTML=groups.map(([name,test],i)=>'<button aria-pressed="'+(i===active)+'">'+name+'<strong>'+d.rows.filter(test).length+'</strong></button>').join('')
+   const rows=d.rows.filter(r=>groups[active][1](r)&&r[0].includes(input.value.toUpperCase().trim()))
+   if(sort.selectedIndex)rows.sort((a,b)=>a[2]==null?1:b[2]==null?-1:(a[2]-b[2])*(sort.selectedIndex===1?-1:1))
+   table.innerHTML=rows.length?dataTable(head,prettyRows(rows)):'No matches'
+   table.querySelectorAll('tbody tr').forEach((tr,i)=>{
+    const r=rows[i]
+    tr.cells[1].style.backgroundImage='linear-gradient(to right,'+(restricted(r)?'#ed657144':'#13bd9b35')+' '+Math.min(100,r[1])+'%, transparent 0)'
+    if(restricted(r))tr.cells[3].className='down'
+   })
+   card.querySelector('button').onclick=()=>wideCSV('orbit-mwpl-'+d.date,head,rows)
+  }
+  tabs.onclick=e=>{const i=[...tabs.children].indexOf(e.target.closest('button'));if(i>=0){active=i;draw()}}
+  input.oninput=sort.onchange=draw;draw()
+ }catch{card.textContent='NSE combined report unavailable.'}
 }
