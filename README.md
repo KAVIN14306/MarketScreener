@@ -162,3 +162,11 @@ Surveillance compares consecutive available reports. Ban dates are exchange trad
 The front-expiry coverage table lists all currently available underlyings and the most recent saved sample for each expiry. Filter by coverage and export CSV. Complete means every listed contract in that individual sample had a quote. The background rotation checks unsampled front expiries before previously recorded ones, then the oldest saved sample first. Manual requests and the NIFTY and BANKNIFTY refresh schedule still have priority.
 
 Archive lab compares session bars with the NSE execution count. On a regular 375-minute day, fewer than 375 executions guarantee some minutes without trades. The upper bound for additional traded minutes assumes each observed bar represents a trade. It does not guarantee that a missing candle exists. The volume mismatch filter is a diagnostic and does not alter prices or volumes.
+
+### Closing chains and selected historical OI
+
+All strikes OI → NSE closing chain reads the dated NSE derivatives bhavcopy. OI change is the exchange field, and closing prices carry no invented intraday timestamp. Choose a strike to view any saved Angel One five-minute OI. Nearby-strike pairs from the broad intraday monitor are labelled separately. The inventory and CSV show closing coverage independently of intraday sweep coverage.
+
+The historical batch runs as a separate local process while the computer is awake. It reads target symbols from the dated local oi_reconciliation.csv, identifies tokens in that same NSE session and collects strikes in rounds near the observed futures price first. It saves each nonempty series locally and skips saved contracts on reruns. The dashboard reports progress and can stop the job. A broker limit or interrupted process may leave a partial archive. No fills are invented.
+
+Nifty valuation reads daily NSE index history in 12-month pages through the configured Bhavcopy feed. A historical end date restricts the percentile window. Only positive observed values are counted and the percentile measures the share strictly below the latest observed ratio in that window.

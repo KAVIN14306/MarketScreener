@@ -1,0 +1,10 @@
+const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs')
+const ctx={}
+vm.runInNewContext(fs.readFileSync('strikes.js','utf8'),ctx)
+const result=ctx.ratioStudy([[1,null],[2,10],[3,15],[4,5],[5,10]],1)
+assert.equal(result.rank,25)
+assert.equal(result.median,10)
+assert.equal(result.valid.length,4)
+assert.equal(ctx.ratioStudy([[1,0]],1),undefined)
+assert.equal(ctx.chainPairs({rows:[[100,30,-10,1.5,null,40,15,5,5,null,10]]})[0][9],0.5)
+console.log('Valuations and chain alignment passed')

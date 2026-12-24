@@ -167,6 +167,7 @@ def calculate(rows,reference):
 
 def history(s,e,day='',sample='',base='close'):
  if not re.fullmatch('[A-Z0-9&-]{1,25}',s) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}',e):raise ValueError()
+ if base=='settlement':return closing_chain(s,e,day)
  files=sorted(cache.glob('strikeoi_'+s+'_'+e+'_????????_??????.json'))
  days=sorted({f.stem.split('_')[-2] for f in files},reverse=True)
  date=day or (days[0] if days else now().strftime('%Y%m%d'))
@@ -194,4 +195,53 @@ def menu():
   if s not in book:book[s]=[]
   if e not in book[s]:book[s].append(e)
   coverage.setdefault(s,{})[e]=d
- return dict(book=book,coverage=coverage,inventory=inventory(books(now().date())))
+ inv=inventory(books(now().date()))
+ days=close_days()
+ summary=close_summary(inv,days[0]) if days else []
+ return dict(book=book,coverage=coverage,inventory=inv,closing=summary,report=days[0] if days else None)
+
+def close_days():
+ return sorted([p.name for p in cache.glob('20??????') if p.name.isdigit() and p.is_file()],reverse=True)
+
+@lru_cache(maxsize=2)
+def closing_book(day):
+ if not re.fullmatch(r'20[0-9]{6}',day):raise ValueError()
+ book=defaultdict(list)
+ with zipfile.ZipFile(cache/day) as z,z.open(z.namelist()[0]) as src:
+  for r in csv.DictReader(io.TextIOWrapper(src,encoding='utf-8-sig')):
+   if r['TradDt'].replace('-','')!=day or r['OptnTp'] not in ('CE','PE'):continue
+   try:
+    k=float(r['StrkPric']);oi=int(r['OpnIntrst'])
+    px=float(r['ClsPric']) if r['ClsPric'] else None
+    diff=int(r['ChngInOpnIntrst']) if r['ChngInOpnIntrst'] else None
+   except ValueError:continue
+   book[r['TckrSymb'],r['XpryDt']].append((k,r['OptnTp'],oi,px,diff))
+ return book
+
+def closing_chain(s,e,day):
+ days=close_days()
+ if not days:return dict(days=[],times=[])
+ day=day or days[0]
+ if day not in days:raise ValueError()
+ entries=closing_book(day).get((s,e),[])
+ info=dict(days=days,times=[],date=day,source='NSE close',listed=len(entries))
+ if not entries:return info
+ quotes=[[k,t,v,p,None] for k,t,v,p,d in entries]
+ refs={(k,t):(v-d,None) for k,t,v,p,d in entries if d!=None}
+ pairs=[]
+ for f in sorted(cache.glob('breadthoi_'+day+'_??????.json')):
+  record=json.loads(f.read_bytes())
+  r=record['rows'].get(s)
+  if r and r[4]==e and r[5]!=None and (r[6]!=None or r[7]!=None):
+   pairs.append([record['end'][11:],r[5],r[6],r[7],r[8],r[9]])
+ return dict(info,**calculate(quotes,refs),pairs=pairs)
+
+def close_summary(inv,day):
+ book=closing_book(day)
+ result=[]
+ for s,e,_,_,_,_ in inv:
+  rows=book.get((s,e),[])
+  call=sum(r[2] for r in rows if r[1]=='CE')
+  put=sum(r[2] for r in rows if r[1]=='PE')
+  result.append([len(rows),call if rows else None,put if rows else None,round(put/call,3) if call else None])
+ return result

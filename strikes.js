@@ -2,19 +2,38 @@ function chainPairs(d){
  return d.rows.map(r=>[r[0],r[1],r[2],r[3],r[4],r[6],r[7],r[8],r[9],r[1]>0&&r[6]!=null?+(r[6]/r[1]).toFixed(3):null,r[5],r[10]])
 }
 function strikePage(){
- $('body').innerHTML=`<section class=hero><h2>All strikes · intraday OI</h2>
+ $('body').innerHTML=`<section class=hero><h2>All strikes · options OI</h2>
  <div class=row><input id=skSym list=skList value=NIFTY placeholder="NFO underlying"><datalist id=skList></datalist>
  <select id=skExp aria-label=Expiry></select><select id=skDay aria-label=Date></select><select id=skTime aria-label=Snapshot></select>
- <select id=skBase><option value=close>Prior NSE close</option><option value=first>First sample</option><option value=previous>Previous sample</option></select>
+ <select id=skBase><option value=settlement>NSE closing chain</option><option value=close selected>Prior NSE close</option><option value=first>First sample</option><option value=previous>Previous sample</option></select>
  <button id=skLoad>Refresh</button><button id=skCapture>Queue snapshot</button></div>
- <details><summary id=skCoverage>Saved chain coverage</summary><div id=skAvailable></div></details><p id=skStatus></p><div id=skStats></div></section>
- <section><p>Full strike list for one expiry at a time. Angel One quotes arrive in batches. Missing quotes and unavailable changes are left blank. PCR and max pain require all listed contracts.</p>
+ <div id=skJob></div><details><summary id=skCoverage>Saved chain coverage</summary><div id=skAvailable></div></details><p id=skStatus></p><div id=skStats></div></section>
+ <section><p>Choose NSE closing chain for exchange OI, or compare saved Angel One snapshots against a baseline. Angel One quotes arrive in batches. Missing quotes and unavailable changes are left blank. PCR and max pain require all listed contracts.</p>
  <div class=row><input id=skFind placeholder="Filter strike"><select id=skSort><option>Strike</option><option>Largest call OI</option><option>Largest put OI</option><option>Call OI increase</option><option>Put OI increase</option></select>
  <button id=skCSV>Export CSV</button></div><div id=skDetail></div><p id=skCount></p><div id=skTable></div></section>`
  const sym=$('skSym'),exp=$('skExp'),day=$('skDay'),time=$('skTime'),status=$('skStatus'),table=$('skTable'),detail=$('skDetail')
  const head=['Strike','CE OI','CE Δ','CE ₹','CE IST','PE OI','PE Δ','PE ₹','PE IST','PCR','CE baseline','PE baseline']
  let menu,d,shown=[],seq=0,selected=null,active=''
  const symbol=()=>sym.value.trim().toUpperCase()
+ const job=$('skJob')
+ async function progress(){
+  try{
+   const q=await api('/oi5-progress')
+   if(!q.day)return
+   job.innerHTML='<p>Historical OI · '+safeText(q.day)+' · '+safeText(q.status)+' · '+q.checked+' / '+q.total+' contracts checked · '+q.saved+' with data · '+q.symbols.length+' / '+q.target+' symbols with at least one series · '+safeText(q.updated)+' IST</p><progress style="width:100%" value="'+q.checked+'" max="'+q.total+'"></progress>'
+   if(q.status==='Running'){
+    const btn=document.createElement('button');btn.textContent='Stop historical download'
+    btn.onclick=async()=>{
+     if(!confirm('Stop the current historical OI download and retain saved observations?'))return
+     const r=await fetch('/oi5-stop',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:q.day})})
+     btn.textContent=r.ok?'Stop requested':'Stop failed'
+    }
+    job.append(btn)
+   }
+  }catch{job.textContent='Progress unavailable.'}
+ }
+ progress()
+ const watchJob=setInterval(()=>{if(!job.isConnected)clearInterval(watchJob);else progress()},30000)
  function fill(el,items,value,first){
   el.length=0
   if(first)el.add(new Option(first,''))
@@ -23,6 +42,19 @@ function strikePage(){
  }
  function inspect(k){
   selected=k
+  if(d.source){
+   const pair=d.pairs.filter(x=>x[1]===k)
+   const box=document.createElement('div')
+   detail.innerHTML='<h3>'+safeText(active)+' · '+k+'</h3>'+(pair.length?dataTable(['Sample IST','Strike','CE OI','PE OI','CE IST','PE IST'],pair):'No intraday pair recorded at this strike.')
+   detail.append(box)
+   const date=d.date
+   api('/oi5-series?'+new URLSearchParams({date,s:symbol(),expiry:exp.value,strike:k})).then(x=>{
+    const call=new Map(x.CE||[]),put=new Map(x.PE||[])
+    const history=[...new Set([...call.keys(),...put.keys()])].sort().map(t=>[t,call.get(t),put.get(t)])
+    box.innerHTML=history.length?'<h3>Angel One · 5-minute OI</h3>'+dataTable(['IST','CE OI','PE OI'],history):'<p>No five-minute series saved for this strike.</p>'
+   }).catch(()=>box.textContent='Historical sample lookup unavailable.')
+   return
+  }
   const series=d.trace.map((a,i)=>{
    const leg=t=>a.find(r=>r[0]===k&&r[1]===t)?.[2]??null
    return [d.times[i],leg('CE'),leg('PE')]
@@ -59,6 +91,15 @@ function strikePage(){
    if(!table.isConnected||id!==seq)return
    d=data;active=s+' '+expiry
    fill(day,d.days,day.value,'Latest day');fill(time,d.times.slice().reverse(),time.value,'Latest time')
+   time.hidden=!!d.source
+   if(d.source){
+    active+=' · NSE close'
+    status.textContent=active+' · NSE closing report '+d.date+' · changes from NSE daily file. No intraday times assigned to closing values.'
+    if(!d.rows){status.textContent+=' No matching contracts for this expiry.';return}
+    $('skStats').innerHTML=pulseCards([['Contracts',d.total],['Call OI',num(d.calls)],['Put OI',num(d.puts)],['PCR',d.pcr],['Max pain',d.maxPain]])+
+     (d.pairs.length?'<details open><summary>Angel One intraday samples · nearest strike only</summary>'+dataTable(['Sample IST','Strike','CE OI','PE OI','CE IST','PE IST'],d.pairs)+'</details>':'')
+    render();return
+   }
    const state=d.state.status+' '+(d.state.current||[]).join(' ')+' · '+d.queue.length+' queued'
    if(!d.rows){status.textContent=active+' · '+d.listed+' listed contracts · no saved snapshots · '+state;return}
    status.textContent=active+' · '+d.start+' to '+d.end.slice(11)+' IST · baseline '+(d.baseline||'unavailable')+' · '+state
@@ -68,14 +109,16 @@ function strikePage(){
  }
  function choose(){
   fill(exp,menu.book[symbol()]||[],'')
+  $('skBase').value=menu.coverage[symbol()]?.[exp.value]?'close':'settlement'
   load(true)
  }
  sym.onchange=choose;exp.onchange=()=>load(true)
  day.onchange=()=>{time.value='';load()}
- time.onchange=$('skBase').onchange=$('skLoad').onclick=()=>load()
+ $('skBase').onchange=()=>load(true)
+ time.onchange=$('skLoad').onclick=()=>load()
  $('skFind').oninput=$('skSort').onchange=render
  table.onclick=e=>{const tr=e.target.closest('tbody tr');if(tr)inspect(shown[tr.sectionRowIndex][0])}
- $('skCSV').onclick=()=>{if(shown.length)wideCSV('Orbit-'+active+'-'+d.date,head,shown)}
+ $('skCSV').onclick=()=>{if(shown.length)wideCSV('Orbit-'+active+'-'+d.date+'-'+(d.source?'close':'intraday'),head,shown)}
  $('skCapture').onclick=async()=>{
   try{
    const r=await fetch('/strike-request',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({s:symbol(),expiry:exp.value})})
@@ -86,10 +129,10 @@ function strikePage(){
  api('/strike-list').then(x=>{
   if(!table.isConnected)return
   menu=x
-  const available=x.inventory||[]
-  const heads=['Symbol','Front expiry','Last date','Quotes','Listed','Status']
+  const available=(x.inventory||[]).map((row,i)=>[...row,...(x.closing[i]||[])])
+  const heads=['Symbol','Front expiry','Last date','Quotes','Listed','Status','NSE contracts','Close CE OI','Close PE OI','Close PCR']
   let filtered=[]
-  $('skCoverage').textContent=available.filter(r=>r[2]).length+' / '+available.length+' front expiries recorded · browse gaps'
+  $('skCoverage').textContent=available.filter(r=>r[2]).length+' / '+available.length+' intraday chains · '+available.filter(r=>r[6]).length+' NSE closing chains · '+(x.report||'')
   $('skAvailable').innerHTML='<div class=row><select id=skQuality><option>All</option><option>No sample</option><option>Partial</option><option>Complete</option></select><button id=skReport>Export coverage</button></div><p>Latest saved sample per front expiry. Complete refers to quote count in one sample, not full-day history.</p><div id=skInventory></div>'
   function filter(){
    const mode=$('skQuality').value
@@ -103,10 +146,59 @@ function strikePage(){
    const row=ev.target.closest('tbody tr')
    if(!row)return
    const [s,e]=filtered[row.sectionRowIndex]
-   sym.value=s;fill(exp,menu.book[s],e);load(true)
+   sym.value=s;fill(exp,menu.book[s],e);$('skBase').value=filtered[row.sectionRowIndex][2]?'close':'settlement';load(true)
   }
   for(const s of Object.keys(menu.book).sort())$('skList').append(new Option(menu.coverage[s]?'Recorded':'',s))
   choose()
  }).catch(()=>status.textContent='Contract list unavailable.')
  const timer=setInterval(()=>{if(!table.isConnected)clearInterval(timer);else if(!time.value&&!day.value&&menu)load()},60000)
+}
+function ratioStudy(rows,column){
+ const valid=rows.filter(r=>Number.isFinite(r[column])&&r[column]>0)
+ if(!valid.length)return
+ const ordered=valid.map(r=>r[column]).sort((a,b)=>a-b)
+ const current=valid.at(-1)[column]
+ const quantile=q=>{
+  const pos=(ordered.length-1)*q,i=Math.floor(pos)
+  return ordered[i]+(ordered[i+1]-ordered[i]||0)*(pos-i)
+ }
+ return {valid,current,rank:100*ordered.filter(n=>n<current).length/ordered.length,median:quantile(.5),low:quantile(.1),high:quantile(.9),min:ordered[0],max:ordered.at(-1)}
+}
+async function valuationPage(){
+ $('body').innerHTML=`<section class=hero><h2>NIFTY 50 · valuation history</h2>
+ <div class=row><select id=vaField><option value=2>P/E</option><option value=3>P/B</option><option value=4>Dividend yield %</option></select>
+ <select id=vaWindow><option value=0>All available</option><option value=12>1 year</option><option value=36>3 years</option><option value=60>5 years</option><option value=120>10 years</option></select>
+ <label>As of <input type=date id=vaEnd></label><button id=vaCSV>CSV</button></div><div id=vaStats></div></section>
+ <section><div style="max-width:880px" id=vaChart></div><p>Percentile is the percentage of available observations strictly below the latest value in this window. Missing observations are excluded. Earlier data may have a different sampling frequency.</p><div id=vaYears></div><details><summary>All observations</summary><div id=vaData></div></details></section>`
+ const panel=$('vaStats')
+ panel.textContent='Reading NSE observations…'
+ try{
+  const raw=await api('/valuation')
+  if(!panel.isConnected)return
+  if(!raw.length)throw Error()
+  const end=$('vaEnd')
+  end.value=end.max=raw.at(-1)[0];end.min=raw[0][0]
+  const head=['Date','Close','P/E','P/B','Dividend yield %']
+  let rows=[]
+  $('vaCSV').onclick=()=>wideCSV('NIFTY-valuation-'+end.value,head,rows)
+  function draw(){
+   const selected=val('vaField'),n=val('vaWindow')
+   const to=end.value||end.max
+   const from=n?String(Number(to.slice(0,4))-n/12)+to.slice(4):''
+   rows=raw.filter(r=>r[0]>from&&r[0]<=to)
+   const d=ratioStudy(rows,selected)
+   $('vaChart').innerHTML=$('vaYears').innerHTML=$('vaData').innerHTML=''
+   if(!d){panel.textContent='No observations for this selection.';return}
+   panel.innerHTML='<p>NSE · '+safeText(d.valid[0][0])+' through '+safeText(d.valid.at(-1)[0])+' · '+d.valid.length+' observations</p>'+pulseCards([['Latest',money(d.current)],['Percentile',money(d.rank)],['10th percentile',money(d.low)],['Median',money(d.median)],['90th percentile',money(d.high)]])
+   if(d.valid.length>1)$('vaChart').innerHTML=chart(d.valid.map(r=>r[selected]),true)
+   const years=[...new Set(d.valid.map(r=>r[0].slice(0,4)))].reverse()
+   $('vaYears').innerHTML=dataTable(['Year','Observations','Minimum','Median','Maximum','Last'],years.map(y=>{
+    const a=ratioStudy(d.valid.filter(r=>r[0].startsWith(y)),selected)
+    return [y,a.valid.length,...[a.min,a.median,a.max,a.current].map(money)]
+   }))
+   $('vaData').innerHTML=dataTable(head,rows.slice().reverse())
+  }
+  $('vaWindow').onchange=$('vaField').onchange=end.onchange=draw
+  draw()
+ }catch{panel.textContent='Valuation archive unavailable.'}
 }
