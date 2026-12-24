@@ -51,14 +51,31 @@ def jobs(day,targets):
  return sorted(todo)
 
 def run(day,targets):
- todo=jobs(day,targets)
+ manifest=cache/('oi5plan_'+day+'.json')
+ if manifest.exists():
+  plan=json.loads(manifest.read_bytes())
+  targets,todo=plan['targets'],plan['todo']
+ else:
+  todo=jobs(day,targets)
+  save(manifest.name,dict(targets=targets,todo=todo))
  date=dt.datetime.strptime(day,'%Y%m%d').date().isoformat()
  name='oi5status_'+day+'.json'
  covered=set();count=0;bars=0
  def status(reason):
   save(name,dict(status=reason,day=day,total=len(todo),checked=i,saved=count,bars=bars,symbols=sorted(covered),target=len(targets),updated=str(dt.datetime.now(zone))[:19]))
- i=0;status('Running')
- for i,(_,s,k,t,token) in enumerate(todo,1):
+ i=0
+ checkpoint=cache/name
+ if checkpoint.exists():
+  old=json.loads(checkpoint.read_bytes())
+  if old['total']!=len(todo):raise RuntimeError('Contract list changed')
+  i=min(len(todo),max(0,old['checked']-1))
+  for _,sym,_,_,tok in todo[:i]:
+   file=cache/('oi5_'+day+'_'+tok+'.json')
+   if file.exists():
+    prior=json.loads(file.read_bytes())
+    if prior:covered.add(sym);count+=1;bars+=len(prior)
+ status('Running')
+ for i,(_,s,k,t,token) in enumerate(todo[i:],i+1):
   if (cache/('oi5stop_'+day)).exists():status('Stopped');return
   f='oi5_'+day+'_'+token+'.json'
   try:
@@ -80,8 +97,18 @@ def run(day,targets):
 if __name__=='__main__':
  import sys
  day=sys.argv[1]
- with open(cache/'oi_reconciliation.csv') as f:
-  targets={r['Symbol']:r['Expiry'] for r in csv.DictReader(f) if r['Report date']==day and r['Intraday status']=='No sample'}
+ if not (len(day)==8 and day.isdigit()):raise ValueError()
+ if os.name=='nt':
+  import msvcrt
+  handle=(cache/('download_'+day+'.lock')).open('a+b')
+  handle.seek(0)
+  try:msvcrt.locking(handle.fileno(),msvcrt.LK_NBLCK,1)
+  except OSError:sys.exit(0)
+ manifest=cache/('oi5plan_'+day+'.json')
+ if manifest.exists():targets=json.loads(manifest.read_bytes())['targets']
+ else:
+  with open(cache/'oi_reconciliation.csv') as f:
+   targets={r['Symbol']:r['Expiry'] for r in csv.DictReader(f) if r['Report date']==day and r['Intraday status']=='No sample'}
  if targets:run(day,targets)
 def progress():
  f=max(cache.glob('oi5status_????????.json'),default=None)

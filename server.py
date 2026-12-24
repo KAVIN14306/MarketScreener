@@ -1,4 +1,5 @@
 from market import *
+import minute_store
 import nse_indices,option_samples,valuation,strike_oi,exchange_changes
 import scheduled,oi_history,intraday_oi,seasonal
 import annual,derivatives,minute_archive,clearing
@@ -93,7 +94,8 @@ class Handler(BaseHTTPRequestHandler):
   q=parse_qs(u.query);s=q.get('s',[''])[0]
   mime='application/json'
   try:
-   if name=='/market-caps':
+   if name=='/saved-minutes':data=json.dumps(minute_store.history(s,q.get('date',[''])[0])).encode()
+   elif name=='/market-caps':
     import heatmap
     data=json.dumps(heatmap.snapshot()).encode()
    elif name=='/market-events':
@@ -154,7 +156,7 @@ class Handler(BaseHTTPRequestHandler):
    elif name=='/quotes':
     d=json.loads(path.read_bytes())
     data=json.dumps({a[0]:[a[1],a[10]] for a in d['rows'] if a[11]=='Angel One'}).encode()
-   elif name in ('/','/heatmap.js','/events.js','/strikes.js','/wide.js','/studio.js','/portfolio.js','/radar.js','/derivatives.js','/clearing.js','/plus.js','/pulse.js','/strategy.js','/bots.js','/insights.js','/research.js','/index.html','/app.js','/pro.js','/quotes.js'):
+   elif name in ('/','/recordings.js','/heatmap.js','/events.js','/strikes.js','/wide.js','/studio.js','/portfolio.js','/radar.js','/derivatives.js','/clearing.js','/plus.js','/pulse.js','/strategy.js','/bots.js','/insights.js','/research.js','/index.html','/app.js','/pro.js','/quotes.js'):
     f=root/('index.html' if name=='/' else name[1:])
     data=f.read_bytes();mime='text/html' if f.suffix=='.html' else 'text/javascript'
    else:return self.send_error(404)
@@ -175,6 +177,7 @@ if __name__=='__main__':
  threading.Thread(target=annual.update,daemon=True).start()
  threading.Thread(target=alerts_tg.notify,daemon=True).start()
  threading.Thread(target=automation.run,daemon=True).start()
+ threading.Thread(target=minute_store.run,daemon=True).start()
  threading.Thread(target=stream,daemon=True).start()
  threading.Thread(target=refresh,daemon=True).start()
  if '--open' in sys.argv:webbrowser.open('http://127.0.0.1:8765/')

@@ -188,3 +188,9 @@ Choose an index or F&O stocks and a return window. The map uses total market cap
 ## Multi-leg minute backtesting
 
 In Archive lab, choose an expiry and range, then check the archive. Set session times in the paired test controls. Choose up to four legs in Multi-leg options. Signed quantity includes the contract lot size. The ATM estimate uses the smallest absolute call-put difference among available entry-minute closes. Offsets use strike points. Nearest premium selects only among available contracts, so sparse archives can change selection. Missing active minutes exclude the whole session. Charges apply per completed leg including re-entries. Results assume fills at minute closes and exclude slippage, liquidity constraints and margin. The retry counter tracks the December 22 NIFTY batch independently of the selected expiry.
+
+## Local continuity
+
+The current Windows account uses an Orbit Market Screener shortcut in the Startup folder. It runs orbit_login.py on sign-in. Remove the shortcut to disable auto-start. The launcher starts the loopback server if offline and resumes the newest interrupted Running OI batch unless stopped. It does not schedule a new all-contract batch every day. A saved contract plan fixes the order for retries. An overlapping contract is rechecked at restart.
+
+Saved minutes stores received equity tick OHLC in cache/orbit_minutes.sqlite every ten seconds during regular weekday hours. Follow today rolls over by IST. Choose a date or Latest saved day for history. Export CSV saves the displayed symbol. Keep the cache folder and monitor disk space. Closing the browser is fine. Power loss may lose pending writes. Sleep, missing subscriptions, disconnections and invalid broker credentials leave gaps. This is local storage with no cloud backup. The theme is browser-local.

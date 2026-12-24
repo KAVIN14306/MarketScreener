@@ -90,6 +90,8 @@ def worker(mapping,ch):
       if ts<prices.get(symbol,(0,0))[1]:continue
       prices[symbol]=[px,ts]
      if 0<=time.time()*1000-ts<60000:
+      from minute_store import record
+      record(symbol,ts,px)
       from automation import accept
       accept(symbol,ts,px)
   except Exception as exc:
