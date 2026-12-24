@@ -121,6 +121,10 @@ class Handler(BaseHTTPRequestHandler):
    elif name=='/contracts':data=json.dumps(derivatives.search(q['exchange'][0],q['kind'][0],s)).encode()
    elif name=='/contract-quote':data=json.dumps(derivatives.quote(derivatives.catalog(derivatives.today())[s])).encode()
    elif name=='/paper-derivatives':data=derivatives.snapshot()
+   elif name=='/entry-quotes':data=json.dumps(minute_archive.entry_quotes(s,q['expiry'][0],q['date'][0],q['clock'][0])).encode()
+   elif name=='/retry-status':
+    retry_file=cache/'session_retry.json'
+    data=retry_file.read_bytes() if retry_file.exists() else b'{}'
    elif name=='/minute-day':data=json.dumps(minute_archive.retrieve(s,q['expiry'][0],q['strike'][0],q['kind'][0],q['date'][0])).encode()
    elif name in ('/directory','/world'):
     from breadth import directory,global_markets

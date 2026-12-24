@@ -75,6 +75,7 @@ function archiveLab(){
    }
    $('afilter').onchange()
    let imported=new Map()
+   multiPanel(panel,s,expiry,rows,()=>imported)
    const importField=$('suppCsv'),info=$('suppInfo')
    $('suppClear').onclick=()=>{imported=new Map();info.textContent='Broker only';importField.value=''}
    importField.onchange=async()=>{
@@ -434,4 +435,119 @@ function supplementDay(broker,item,reference){
   byTime.set(bar[0],bar);added++
  }
  return {lot:item.lot,rows:[...byTime.values()].sort((a,b)=>a[0].localeCompare(b[0])),added}
+}
+
+function pickContract(leg,quotes){
+ const choices=quotes.filter(q=>q[1]===leg.kind)
+ let target=leg.value,col=0
+ if(leg.mode==='Premium')col=2
+ if(leg.mode==='ATM offset'){
+  const puts=new Map(quotes.filter(q=>q[1]==='PE').map(q=>[q[0],q[2]]))
+  const pairs=quotes.filter(q=>q[1]==='CE'&&puts.has(q[0]))
+  const diff=q=>Math.abs(q[2]-puts.get(q[0]))
+  pairs.sort((a,b)=>diff(a)-diff(b)||a[0]-b[0])
+  if(!pairs.length)throw Error('No matching ATM pair')
+  target+=pairs[0][0]
+ }
+ choices.sort((a,b)=>Math.abs(a[col]-target)-Math.abs(b[col]-target)||a[0]-b[0])
+ if(!choices.length||(col===0&&choices[0][0]!==target))throw Error('Missing entry quote for '+leg.kind)
+ return choices[0][0]
+}
+
+function simulateLeg(leg,data,start,end,fee){
+ const prices=new Map(data.rows.map(r=>[r[0].slice(-5),r[4]]))
+ const minutes=t=>Number(t.slice(0,2))*60+Number(t.slice(3))
+ const trades=[],size=data.lot*leg.lots*leg.side
+ if(!Number.isFinite(size)||!size)throw Error('Invalid lot size')
+ let entry,opened
+ for(let m=minutes(start);m<=minutes(end);m++){
+  const t=String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')
+  const price=prices.get(t)
+  if(!(price>0))throw Error(leg.kind+' '+leg.strike+' gap at '+t)
+  if(entry===undefined){entry=price;opened=t;continue}
+  const gross=(price-entry)*size
+  const reason=leg.stop&&gross<=-leg.stop?'Stop':leg.target&&gross>=leg.target?'Target':t===end?'Time':''
+  if(!reason)continue
+  trades.push([leg.kind,leg.strike,size,opened,entry,t,price,reason,fee,Math.round((gross-fee)*100)/100])
+  if(trades.length>leg.retries||m+1>=minutes(end))break
+  entry=undefined
+ }
+ return trades
+}
+
+function multiPanel(panel,s,expiry,rows,imported){
+ const section=document.createElement('section')
+ panel.prepend(section)
+ section.innerHTML=`<h2>Multi-leg options · minute backtest</h2>
+ <p id=retryProgress></p>
+ <p>Uses the session times and supplemental CSV below. ATM is the strike with the smallest call–put price difference at entry. Offset in strike points. Premium selects the closest available entry close. A missing minute during a position skips the entire day.</p>
+ <div class=row id=tradeDays></div><div id=legRows></div>
+ <div class=row><button id=moreLeg>Add leg</button><label>Round-trip charges ₹ per leg <input type=number min=0 id=legFee value=0></label><button id=runLegs>Test strategy</button></div>
+ <p>Stop and target use gross rupees per leg. Zero disables them. Re-entry uses the next minute close at the same strike. No slippage or margin model. Paper simulation only.</p><div id=multiOut></div>`
+ const progress=$('retryProgress')
+ async function refresh(){
+  if(!progress.isConnected)return
+  try{
+   const d=await api('/retry-status')
+   if(!d.total)return
+   progress.textContent='NIFTY 22 Dec 2026 retry · '+d.status+' · '+d.checked+'/'+d.total+' checked · '+d.added+' bars added · '+d.errors+' errors · '+d.updated
+   if(d.status==='Running'&&progress.isConnected)setTimeout(refresh,30000)
+  }catch{progress.textContent='Retry status unavailable'}
+ }
+ refresh()
+ const days=$('tradeDays'),list=$('legRows'),run=$('runLegs'),out=$('multiOut')
+ for(const day of ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'])days.insertAdjacentHTML('beforeend','<label><input type=checkbox checked>'+day+'</label>')
+ function add(kind){
+  if(list.children.length>=4)return
+  const row=document.createElement('div')
+  row.className='row'
+  row.innerHTML=`<select aria-label="Direction"><option value="-1">Sell</option><option value="1">Buy</option></select><select aria-label="Option"><option>CE</option><option>PE</option></select>
+  <select aria-label="Selection"><option>ATM offset</option><option>Premium</option><option>Strike</option></select>
+  ${['Value','Lots','Stop ₹','Target ₹','Re-entries'].map((label,i)=>'<label>'+label+' <input style="width:75px" type=number value='+Number(i===1)+'></label>').join('')}<button>Remove</button>`
+  row.querySelectorAll('select')[1].value=kind
+  row.querySelector('button').onclick=()=>row.remove()
+  list.append(row)
+ }
+ add('CE');add('PE')
+ $('moreLeg').onclick=()=>add('CE')
+ run.onclick=async()=>{
+  const source=imported(),start=$('aentry').value,end=$('aexit').value,fee=+$('legFee').value
+  const legs=Array.from(list.children,row=>{
+   const [side,kind,mode,value,lots,stop,target,retries]=Array.from(row.querySelectorAll('select,input'),x=>x.value)
+   return {side:+side,kind,mode,value:+value,lots:+lots,stop:+stop,target:+target,retries:+retries}
+  })
+  const active=Array.from(days.querySelectorAll('input'),x=>x.checked)
+  if(!legs.length||!active.some(Boolean)||!start||!end||start<'09:15'||start>=end||end>'15:29'||fee<0||!Number.isFinite(fee)||legs.some(l=>!Number.isSafeInteger(l.lots)||l.lots<1||!Number.isInteger(l.retries)||l.retries<0||l.retries>20||l.stop<0||l.target<0||!Number.isFinite(l.value)||l.mode!=='ATM offset'&&l.value<=0))return out.textContent='Check times, weekdays, leg values and charges. Use 0–20 re-entries.'
+  run.disabled=true
+  const trades=[],skips=[],daily=[]
+  for(const date of [...new Set(rows.map(r=>r[0]))].sort()){
+   if(!out.isConnected)return
+   if(!active[new Date(date+'T00:00:00Z').getUTCDay()])continue
+   out.textContent='Testing '+date
+   try{
+    const quotes=await api('/entry-quotes?'+new URLSearchParams({s,expiry,date,clock:start}))
+    for(const item of source.values()){
+     if(item.date!==date||quotes.some(q=>q[0]===item.strike&&q[1]===item.type))continue
+     const bar=item.rows.find(r=>r[0].slice(-5)===start)
+     if(bar)quotes.push([item.strike,item.type,bar[4]])
+    }
+    const day=[]
+    for(const [index,leg] of legs.entries()){
+     const kind=leg.kind,strike=pickContract(leg,quotes)
+     const ref=rows.find(r=>r[0]===date&&r[1]===strike&&r[2]===kind)
+     if(!ref)throw Error('Missing NSE reference')
+     const item=source.get([s,expiry,strike,kind,date].join('|'))
+     const broker=ref[3]?await api('/minute-day?'+new URLSearchParams({s,expiry,strike,kind,date})):{}
+     const data=supplementDay(broker,item,ref)
+     for(const trade of simulateLeg({...leg,strike},data,start,end,fee))day.push([date,index+1,...trade])
+    }
+    trades.push(...day)
+    daily.push([date,day.length,Math.round(day.reduce((a,t)=>a+t.at(-1),0)*100)/100])
+   }catch(e){skips.push([date,e.message||'Data unavailable'])}
+  }
+  run.disabled=false
+  const nets=daily.map(r=>r[2]),head=['Day','Leg','Type','Strike','Signed qty','In IST','Entry','Out IST','Exit','Reason','Charges','Net ₹']
+  out.innerHTML=pulseCards([['Net ₹',nets.length?money(nets.reduce((a,b)=>a+b,0)):'—'],['Winning days',nets.length?(100*nets.filter(v=>v>0).length/nets.length).toFixed(1)+'%':'—'],['Worst day ₹',nets.length?money(Math.min(...nets)):'—'],['Skipped',skips.length]])+dataTable(['Day','Trades','Net ₹'],daily)+(skips.length?dataTable(['Skipped day','Reason'],skips):'')+'<button>Export trades</button>'+dataTable(head,trades)
+  out.querySelector('button').onclick=()=>wideCSV('orbit-trades',head,trades)
+ }
 }

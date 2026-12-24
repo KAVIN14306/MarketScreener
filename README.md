@@ -184,3 +184,7 @@ Open Market calendar to search NSE company meetings, disclosures, IPO dates, Ang
 ## Sector map
 
 Choose an index or F&O stocks and a return window. The map uses total market capitalization in INR from TradingView with a six-hour cache. Stocks without a matching cap are omitted in weighted mode. Equal area includes them. Select a tile to inspect its industry. Sector table averages remain equal-weighted.
+
+## Multi-leg minute backtesting
+
+In Archive lab, choose an expiry and range, then check the archive. Set session times in the paired test controls. Choose up to four legs in Multi-leg options. Signed quantity includes the contract lot size. The ATM estimate uses the smallest absolute call-put difference among available entry-minute closes. Offsets use strike points. Nearest premium selects only among available contracts, so sparse archives can change selection. Missing active minutes exclude the whole session. Charges apply per completed leg including re-entries. Results assume fills at minute closes and exclude slippage, liquidity constraints and margin. The retry counter tracks the December 22 NIFTY batch independently of the selected expiry.

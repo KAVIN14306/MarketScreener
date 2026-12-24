@@ -155,3 +155,28 @@ if __name__=='__main__':
  job.update(status='Running',symbol='NIFTY',expiry='2026-12-22',results=[],unavailable=[])
  collect('NIFTY','2026-12-22',dt.date(2026,12,21),dt.date(2026,12,22),25400,25600,'Both')
  print(job['status'],[x[3] for x in job['results']])
+
+def entry_quotes(symbol, expiry, date, clock):
+    """Only cached closes at the specified minute, never a later price."""
+    day = dt.date.fromisoformat(date)
+    dt.datetime.strptime(clock, '%H:%M')
+    if not (dt.date(2024, 7, 8) <= day < today() and date <= expiry):
+        raise ValueError()
+    quotes = []
+    for r in contracts(day):
+        if r['TckrSymb'] != symbol or r['XpryDt'] != expiry:
+            continue
+        token = r['FinInstrmId']
+        path = cache / ('minute_' + date.replace('-', '') + '_' + token + '.json')
+        if not token.isdigit() or not path.exists():
+            continue
+        data = json.loads(path.read_bytes())
+        strike = float(r['StrkPric'])
+        if (data.get('symbol'), data.get('expiry'), data.get('strike'), data.get('type')) != (symbol, expiry, strike, r['OptnTp']):
+            continue
+        for bar in data['rows']:
+            if bar[0] == date + ' ' + clock:
+                validate([bar], r)
+                quotes.append([strike, r['OptnTp'], bar[4]])
+                break
+    return quotes
