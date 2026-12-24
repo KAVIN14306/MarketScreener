@@ -180,3 +180,7 @@ All strikes OI → saved five-minute observations shows file-based coverage sepa
 ## Market calendar
 
 Open Market calendar to search NSE company meetings, disclosures, IPO dates, Angel One NFO expiries and Economic Times headlines. Latest news clears date filters. Export CSV saves the filtered list. The combined snapshot refreshes on access after 15 minutes. Check source times before using cached entries. The policy schedule is static and uses meeting end dates in each authority's local calendar.
+
+## Sector map
+
+Choose an index or F&O stocks and a return window. The map uses total market capitalization in INR from TradingView with a six-hour cache. Stocks without a matching cap are omitted in weighted mode. Equal area includes them. Select a tile to inspect its industry. Sector table averages remain equal-weighted.

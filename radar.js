@@ -64,7 +64,7 @@ async function radarPage(i){
  }catch{if(box.isConnected)head.textContent='Daily data unavailable. Reopen this page to retry.'}
 }
 function sectorDesk(box,dir,daily,live){
- box.innerHTML='<section><div class=row><select id=sectorIndex><option value=500>Nifty 500</option><option value=50>Nifty 50</option><option value=bank>Nifty Bank</option><option value=fo>F&O stocks</option></select><select id=sectorSort><option>Today</option><option>1 month</option><option>3 months</option><option>6 months</option><option>1 year</option></select></div><p>Equal-weight averages of available returns. Click a sector for constituents. Grey indicates unavailable prices. NSE daily history is unadjusted.</p><div id=sectorTable></div></section><section id=sectorDetail></section>'
+ box.innerHTML='<section><div class=row><select id=sectorIndex><option value=500>Nifty 500</option><option value=50>Nifty 50</option><option value=bank>Nifty Bank</option><option value=fo>F&O stocks</option></select><select id=sectorSort><option>Today</option><option>1 month</option><option>3 months</option><option>6 months</option><option>1 year</option></select></div><p>Equal-weight averages of available returns. Click a sector for constituents. Grey indicates unavailable prices. NSE daily history is unadjusted.</p><select id=mapSize aria-label="Tile size"><option value=cap>Market cap</option><option value=equal>Equal area</option></select><p id=mapStatus></p><p id=mapInfo></p><div id=marketMap style="position:relative"></div><div id=sectorTable></div></section><section id=sectorDetail></section>'
  function draw(){
   const groups=new Map(),k=$('sectorIndex').value,period=$('sectorSort').selectedIndex
   for(const s of k==='fo'?dir.fo:Object.keys(dir.members).filter(s=>dir.members[s].slice(1).includes(k))){
@@ -80,9 +80,13 @@ function sectorDesk(box,dir,daily,live){
    $('sectorDetail').innerHTML='<h2>'+safeText(name)+'</h2><div class=tiles>'+a.map(r=>{let v=r[1+period];return '<button style="background:'+(v==null?'#75829b':v>=0?'#007c64':'#b13657')+';color:white">'+safeText(r[0])+'<br>'+money(v)+'%</button>'}).join('')+'</div>'+dataTable(['Symbol','Day %','1M %','3M %','6M %','1Y %','Stage 2','RS','252 low','252 high','LTP'],prettyRows(a))
   }
   $('sectorTable').onclick=e=>{const r=e.target.closest('tbody tr');if(r)detail(r.cells[0].textContent)}
+  drawMarketMap(groups,period,caps,detail)
   detail(summary[0]?.[0])
  }
+ let caps
+ const map=$('marketMap')
  box.onchange=draw;draw()
+ api('/market-caps').catch(()=>({caps:{},note:'Market caps unavailable. Choose equal area.'})).then(d=>{if(map.isConnected){caps=d;draw()}})
 }
 function dayDesk(box,dir,live){
  box.innerHTML='<section><div class=row><input id=daySearch placeholder="F&O symbol"><select id=dayFilter><option>All</option><option>Above VWAP</option><option>Below VWAP</option><option>Gap ≥ 1%</option><option>Gap ≤ −1%</option><option>Lower circuit</option></select><button id=dayRefresh>Refresh</button></div><p>Click a row for the first 15-minute range and volume. Prices are rolling snapshots. VWAP uses the broker average price when supplied.</p><div id=dayDetail></div><div id=dayRows></div></section>'
