@@ -1,4 +1,4 @@
-"""Private Railway recorder. No public listener, order interface or Windows bridge."""
+"""Private cloud recorder. No public listener, order interface or Windows bridge."""
 import datetime as dt
 import os
 import signal
@@ -26,7 +26,7 @@ def broker_session():
 
 
 def main():
-    mount = Path(os.environ['RAILWAY_VOLUME_MOUNT_PATH'])
+    mount = Path(os.getenv('ORBIT_DATA_DIR') or os.environ['RAILWAY_VOLUME_MOUNT_PATH'])
     if mount != Path('/data') or not mount.is_dir():
         raise RuntimeError('Mount a persistent volume at /data')
     for key in ('ANGEL_API_KEY','ANGEL_CLIENT_ID','ANGEL_PIN','ANGEL_TOTP_SECRET'):
