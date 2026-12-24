@@ -138,3 +138,17 @@ Rule scanner → Signal history tests technical rules or one of four studies ove
 Option chain → 5-minute straddle displays daily combined premiums and the sum of both legs' volume-weighted typical bar prices. This estimate uses available bars and resets each day. Minute replay shows unobserved minutes on the time axis and lists gaps. An absent minute can mean no trades.
 
 Archive lab → Supplement missing test minutes accepts the Minute replay library CSV format, up to 25 MB total. Supplements are ephemeral and matched by symbol, expiry, strike, option type and session. Broker bars win overlaps. The import rejects out-of-range prices and checks available broker lot sizes. CSV-only lots must be independently verified. This does not change the server archive or coverage report.
+
+### Intraday OI
+
+Open Intraday OI to inspect sequential Angel One FULL quotes for each available NSE front future and one call/put pair at the nearest option expiry. The strike is chosen by proximity to the futures quote. Orbit captures one batch during weekday market hours, then waits five minutes before the next batch. Snapshots are recorded locally while the server runs. Individual feed times can differ. The session starts with the first saved snapshot, which can be later than market open. Data does not include all strikes.
+
+Compare with the previous or first snapshot, filter by buildup, sort changes, export rows or select an underlying to view its timeline. Deltas require the same expiry and, for options, the same strike with a newer quote time. Classification is based on the sign of changes in futures price and OI. Zero change is flat. Stock and index contract sizes differ. The pair PCR covers only the selected strike.
+
+### Advanced seasonality
+
+Use Seasonality for completed-month returns from NSE equity reports. Month-end files include EQ, BE and BZ symbols. The 10-year window needs 121 monthly files including the initial close. Each observation requires both adjacent month ends. The scanner shows sample count, positive frequency, average, median, extremes and population standard deviation. Export includes all filtered results. The first 300 are displayed. A selected symbol opens the yearly heatmap. Missing report months are listed. This unadjusted series can be distorted by corporate actions and ticker changes.
+
+Relative seasonality separately uses Chart Studio daily closes via Yahoo Finance. Stock and benchmark must share both month-end dates. The current partial month is excluded. Relative performance is the difference in percentage points. This source may have fewer observations than the NSE archive.
+
+Run python -m unittest test_wide and node test_wide.js for the additional checks.

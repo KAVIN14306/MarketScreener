@@ -47,7 +47,7 @@ function clearingTools(selected){
 function archiveTools(load){
  const box=document.createElement('section')
  $('mrPanel').closest('section').after(box)
- box.innerHTML=`<h2>Expired minute archive</h2><p>Uses the symbol and expiry above. Choose a session range and optional strike limits. Blank limits request all traded strikes. The local server checks each NSE session and caches verified Angel One bars. Downloads can take time. Missing data is never interpolated.</p><div class=row><label>From <input type=date id=arFrom></label><label>Through <input type=date id=arThrough></label>${field('arLow','Min strike')}${field('arHigh','Max strike')}<select id=arKind><option>Both</option><option>CE</option><option>PE</option></select><button id=arRun>Backfill</button><button id=arStop>Stop</button></div><p id=arError></p><div id=arState></div><div class=row><input id=arSearch placeholder="Filter date or strike"><select id=arShow><option>All results</option><option>Full</option><option>Partial</option><option>Missing</option></select><button id=arExport>Coverage CSV</button></div><div id=arRows></div>`
+ box.innerHTML=`<h2>Expired minute archive</h2><p>Uses the symbol and expiry above. Choose a session range and optional strike limits. Blank limits request all traded strikes. The local server checks each NSE session and caches verified Angel One bars. Downloads can take time. Missing data is never interpolated.</p><div class=row><label>From <input type=date id=arFrom></label><label>Through <input type=date id=arThrough></label>${field('arLow','Min strike')}${field('arHigh','Max strike')}<select id=arKind><option>Both</option><option>CE</option><option>PE</option></select><button id=arRun>Backfill</button><button id=arStop>Stop</button><button id=arContinue hidden>Resume previous batch</button></div><p id=arError></p><div id=arState></div><div class=row><input id=arSearch placeholder="Filter date or strike"><select id=arShow><option>All results</option><option>Full</option><option>Partial</option><option>Missing</option></select><button id=arExport>Coverage CSV</button></div><div id=arRows></div>`
  $('arFrom').value=$('arThrough').value=$('mrDate').value
  $('arLow').value=$('arHigh').value=$('mrStrike').value
  let timer
@@ -60,6 +60,11 @@ function archiveTools(load){
    $('arError').textContent=''
    $('arRun').disabled=d.status==='Running'
    $('arStop').disabled=d.status!=='Running'
+   const resume=$('arContinue')
+   resume.hidden=!d.selection||!['Stopped','Interrupted','Rate limited'].includes(d.status)
+   resume.onclick=()=>refresh({...d.selection,resume:true})
+   if(!resume.hidden)resume.textContent='Resume '+d.symbol+' '+d.expiry+' · '+d.selection.start+' to '+d.selection.end
+   if(d.status==='Rate limited')$('arError').textContent='Broker rate limit reached. Wait for the broker cooldown before resuming. Previously checked sessions will be skipped.'
    $('arState').textContent=d.status?[d.symbol,d.expiry,d.status,rows.length+' checked',rows.filter(r=>r[3]===375).length+' full sessions',rows.filter(r=>r[3]>0&&r[3]<375).length+' partial',rows.filter(r=>!r[3]).length+' missing',d.unavailable.length+' dates without readable archive'].join(' · '):'No batch yet'
    let displayed=[]
    function draw(){

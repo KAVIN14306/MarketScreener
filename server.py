@@ -1,5 +1,5 @@
 from market import *
-import scheduled,oi_history
+import scheduled,oi_history,intraday_oi,seasonal
 import annual,derivatives,minute_archive,clearing
 import automation,research as datasets,alerts_tg
 from stream import stream,ticks,flows
@@ -90,7 +90,9 @@ class Handler(BaseHTTPRequestHandler):
   q=parse_qs(u.query);s=q.get('s',[''])[0]
   mime='application/json'
   try:
-   if name=='/scans':data=scheduled.api()
+   if name=='/season-grid':data=json.dumps(seasonal.report(s,int(q['years'][0]),int(q['month'][0])),allow_nan=False).encode()
+   elif name=='/oi-market':data=json.dumps(intraday_oi.history(q.get('date',[''])[0],s,q.get('base',['previous'])[0])).encode()
+   elif name=='/scans':data=scheduled.api()
    elif name=='/contract-oi':data=json.dumps(oi_history.intraday(s,*[q[k][0] for k in ('expiry','date','strike','kind','frame')])).encode()
    elif name=='/oi-history':data=json.dumps(oi_history.series(s,q.get('expiry',[''])[0])).encode()
    elif name in ('/coverage','/participants','/regimes'):
@@ -132,7 +134,7 @@ class Handler(BaseHTTPRequestHandler):
    elif name=='/quotes':
     d=json.loads(path.read_bytes())
     data=json.dumps({a[0]:[a[1],a[10]] for a in d['rows'] if a[11]=='Angel One'}).encode()
-   elif name in ('/','/studio.js','/portfolio.js','/radar.js','/derivatives.js','/clearing.js','/plus.js','/pulse.js','/strategy.js','/bots.js','/insights.js','/research.js','/index.html','/app.js','/pro.js','/quotes.js'):
+   elif name in ('/','/wide.js','/studio.js','/portfolio.js','/radar.js','/derivatives.js','/clearing.js','/plus.js','/pulse.js','/strategy.js','/bots.js','/insights.js','/research.js','/index.html','/app.js','/pro.js','/quotes.js'):
     f=root/('index.html' if name=='/' else name[1:])
     data=f.read_bytes();mime='text/html' if f.suffix=='.html' else 'text/javascript'
    else:return self.send_error(404)
@@ -142,6 +144,8 @@ class Handler(BaseHTTPRequestHandler):
   self.send_response(200);self.send_header('Content-Type',mime+'; charset=utf-8');self.send_header('Cache-Control','no-store');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
 if __name__=='__main__':
  srv=ThreadingHTTPServer(('127.0.0.1',8765),Handler)
+ threading.Thread(target=intraday_oi.run,daemon=True).start()
+ threading.Thread(target=seasonal.run,daemon=True).start()
  threading.Thread(target=scheduled.run,daemon=True).start()
  threading.Thread(target=oi_history.run,daemon=True).start()
  threading.Thread(target=derivatives.run,daemon=True).start()
