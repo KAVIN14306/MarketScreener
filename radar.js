@@ -88,15 +88,31 @@ function sectorDesk(box,dir,daily,live){
  box.onchange=draw;draw()
  api('/market-caps').catch(()=>({caps:{},note:'Market caps unavailable. Choose equal area.'})).then(d=>{if(map.isConnected){caps=d;draw()}})
 }
+function gapState(r){
+ const [,price,,open,high,low]=r,prior=r[12]
+ if(![price,open,high,low,prior].every(v=>Number.isFinite(v)&&v>0)||high<Math.max(price,open)||low>Math.min(price,open))return [null,null,null]
+ const range=high>low?Math.round(100*(price-low)/(high-low)):null
+ if(open===prior)return ['Flat',range,null]
+ const up=open>prior,filled=up?low<=prior:high>=prior
+ return [filled?'Filled':'Open',range,!filled&&(up?price>open:price<open)?(up?'Up':'Down'):null]
+}
 function dayDesk(box,dir,live){
- box.innerHTML='<section><div class=row><input id=daySearch placeholder="F&O symbol"><select id=dayFilter><option>All</option><option>Above VWAP</option><option>Below VWAP</option><option>Gap ≥ 1%</option><option>Gap ≤ −1%</option><option>Lower circuit</option></select><button id=dayRefresh>Refresh</button></div><p>Click a row for the first 15-minute range and volume. Prices are rolling snapshots. VWAP uses the broker average price when supplied.</p><div id=dayDetail></div><div id=dayRows></div></section>'
- let ticket=0
+ box.innerHTML='<section><div class=row><input id=daySearch placeholder="F&O symbol"><select id=dayFilter><option>All</option><option>Above VWAP</option><option>Below VWAP</option><option>Gap ≥ 1%</option><option>Gap ≤ −1%</option><option>Lower circuit</option><option>Gap filled</option><option>Unfilled gap</option><option>Gap and go up</option><option>Gap and go down</option><option>Upper circuit</option></select><button id=dayCsv>Export CSV</button><button id=dayRefresh>Refresh</button></div><p>Click a row for the first 15-minute range and volume. Prices are rolling snapshots. VWAP uses the broker average price when supplied.</p><div id=dayDetail></div><div id=dayRows></div></section>'
+ let ticket=0,sort=5,direction=-1
+ const head=['Stock','Price','Day %','Gap %','VWAP','Volume','High','Low','Lower band','Upper band','IST','Gap state','Range %','Gap and go','Industry']
  function draw(){
   const rows=dir.fo.map(s=>{
    const r=live[s]||[]
-   return [s,r[1],r[2],r[12]&&r[3]?+(100*(r[3]/r[12]-1)).toFixed(2):null,r[13]||null,r[6],r[4],r[5],r[14],r[15],r[10]]
-  }).filter(r=>r[0].includes($('daySearch').value.toUpperCase())&&[true,r[4]&&r[1]>r[4],r[4]&&r[1]<r[4],r[3]>=1,r[3]<=-1,r[8]>0&&r[1]===r[8]][$('dayFilter').selectedIndex]).sort((a,b)=>b[5]-a[5])
-  $('dayRows').innerHTML=dataTable(['Stock','Price','Day %','Gap %','VWAP','Volume','High','Low','Lower band','Upper band','IST'],prettyRows(rows))
+   return [s,r[1],r[2],r[12]&&r[3]?+(100*(r[3]/r[12]-1)).toFixed(2):null,r[13]||null,r[6],r[4],r[5],r[14],r[15],r[10],...gapState(r),dir.members[s]?.[0]]
+  }).filter(r=>r[0].includes($('daySearch').value.toUpperCase())&&[true,r[4]&&r[1]>r[4],r[4]&&r[1]<r[4],r[3]>=1,r[3]<=-1,r[8]>0&&r[1]===r[8],r[11]==='Filled',r[11]==='Open',r[13]==='Up',r[13]==='Down',r[9]>0&&r[1]===r[9]][$('dayFilter').selectedIndex])
+  rows.sort((a,b)=>{
+   const x=a[sort],y=b[sort]
+   if(x==null||y==null)return Number(x==null)-Number(y==null)
+   return direction*(typeof x==='number'?x-y:String(x).localeCompare(String(y)))
+  })
+  $('dayRows').innerHTML='<p>'+rows.length+' matches &middot; Range % measures price from daily low to high. Gap and go requires an unfilled gap and continuation beyond the open.</p>'+dataTable(head.map((v,i)=>v+(i===sort?(direction>0?' &#9650;':' &#9660;'):'')),prettyRows(rows))
+  $('dayRows').querySelectorAll('th').forEach((th,i)=>{th.onclick=()=>{direction=sort===i?-direction:-1;sort=i;draw()}})
+  $('dayCsv').onclick=()=>wideCSV('orbit-intraday',head,rows)
  }
  $('dayRows').onclick=async e=>{
   const s=e.target.closest('tbody tr')?.cells[0].textContent
@@ -113,7 +129,24 @@ function dayDesk(box,dir,live){
   }catch{if(id===ticket)el.textContent='Opening bars unavailable for '+s}
  }
  $('daySearch').oninput=$('dayFilter').onchange=draw
- $('dayRefresh').onclick=()=>radarPage(27);draw()
+ const refresh=$('dayRefresh')
+ async function refreshQuotes(){
+  if(!box.isConnected||refresh.disabled)return
+  refresh.disabled=true
+  try{
+   const m=await api('/market')
+   if(box.isConnected){
+    live=radarMap(m.rows)
+    const head=$('rdHead')
+    if(head)head.textContent='Intraday | Snapshot assembled '+pulseTime(m.updated)+' | Check individual feed times'
+    draw();refresh.textContent='Refresh'
+   }
+  }catch{refresh.textContent='Stale - retry'}
+  finally{refresh.disabled=false}
+ }
+ refresh.onclick=refreshQuotes
+ const timer=setInterval(()=>{if(!box.isConnected)clearInterval(timer);else if(!document.hidden)refreshQuotes()},30000)
+ draw()
 }
 async function compareFive(){
  $('body').innerHTML='<section><div class=row><input style="width:380px" id=five value="RELIANCE,INFY,TCS,HDFCBANK,SBIN"><button id=compareRun>Compare five</button><button id=seasonRun>Seasonality scan</button><select id=seasonMonth></select></div><p id=compareMsg></p><div id=compareData></div></section>'

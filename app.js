@@ -19,7 +19,7 @@ function chart(c,big=false){
 const btn=(s,fn,on=false)=>'<button class="'+(on?'active':'')+'" onclick="'+fn+'">'+s+'</button>'
 function go(i){if(i>=5)return desk(i);$('cards').style.display='';$('foot').hidden=false;$('stamp').textContent='50-stock daily sample · '+stocks[0].r.at(-1)[0];$('q').oninput=list;page=i;sector=scan=$('q').value='';render()}
 function render(){
- $('nav').innerHTML=pages.map((s,i)=>btn(s,'go('+i+')',page===i)).join('')
+ orbitNavigation(page)
  $('title').textContent=pages[page]
  $('cards').innerHTML=indices.map((x,i)=>'<article onclick="focusIndex('+i+')"><b>'+names[['^NSEI','^NSEBANK','^BSESN','^INDIAVIX'].indexOf(x.s)]+'</b><strong>'+fmt(x.price)+'</strong>'+pct(x.change)+chart(x.c.slice(-30))+'</article>').join('')
  let x=indices[focus],up=stocks.filter(x=>x.change>0).length,down=stocks.filter(x=>x.change<0).length
@@ -59,3 +59,68 @@ $('foot').textContent='Yahoo Finance daily history · Equal-weight sector averag
 $('q').oninput=list;document.onkeydown=e=>{if(e.key==='/'&&!$('detail').open){e.preventDefault();$('q').focus()}}
 
 
+function orbitNavigation(current){
+ const groups={
+  Markets:[5,0,10,23,22,26,37,11,38,12,20,21],
+  Scanners:[24,27,39,33,14,15,17,1,2],
+  Options:[6,36,34,16,30,31,29],
+  Research:[18,32,35,8,9,4],
+  Workspace:[25,19,7,28,13,3]
+ }
+ const nav=$('nav')
+ function pins(){return JSON.parse(localStorage.orbitPinned||'[]').filter(i=>pages[i])}
+ function link(id){
+  const b=document.createElement('button')
+  b.textContent=pages[id]
+  if(id===current){b.className='on';b.setAttribute('aria-current','page')}
+  b.onclick=()=>{go(id);window.scrollTo(0,0)}
+  return b
+ }
+ function paint(){
+  nav.replaceChildren()
+  const saved=pins()
+  const active=Object.keys(groups).find(g=>groups[g].includes(current))
+  const tabs=document.createElement('div'),links=document.createElement('div')
+  tabs.className='orbitTabs';links.className='orbitLinks'
+  nav.append(tabs,links)
+  const choices={...groups}
+  if(saved.length)choices.Pinned=saved
+  function show(group){
+   for(const b of tabs.children)b.classList.toggle('on',b.textContent===group)
+   links.replaceChildren(...choices[group].map(link))
+  }
+  for(const group of Object.keys(choices)){
+   const b=document.createElement('button')
+   b.textContent=group;b.onclick=()=>show(group);tabs.append(b)
+  }
+  const pin=document.createElement('button')
+  pin.textContent=saved.includes(current)?'★ Pinned':'☆ Pin page'
+  pin.onclick=()=>{
+   localStorage.orbitPinned=JSON.stringify(saved.includes(current)?saved.filter(i=>i!==current):[current,...saved])
+   paint()
+  }
+  tabs.append(pin)
+  show(active)
+  links.querySelector('.on')?.scrollIntoView({block:'nearest',inline:'nearest'})
+ }
+ paint()
+ const search=$('toolFinder'),hits=$('toolHits')
+ search.value='';hits.hidden=true
+ search.oninput=()=>{
+  const q=search.value.trim().toLowerCase()
+  hits.replaceChildren(...pages.flatMap((p,i)=>p.toLowerCase().includes(q)?[link(i)]:[]))
+  if(!hits.childElementCount)hits.textContent='No matching tools'
+  hits.hidden=!q
+ }
+ search.onkeydown=e=>{
+  if(e.key==='Enter')hits.querySelector('button')?.click()
+  if(e.key==='Escape'){hits.hidden=true;search.blur()}
+ }
+ search.onblur=()=>setTimeout(()=>{hits.hidden=true},200)
+ search.onfocus=search.oninput
+}
+document.addEventListener('keydown',e=>{
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&!document.querySelector('dialog[open]')){
+  e.preventDefault();$('toolFinder').focus();$('toolFinder').select()
+ }
+})

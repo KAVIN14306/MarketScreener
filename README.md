@@ -206,3 +206,7 @@ Verify the mounted database survives a restart and confirm fresh timestamps in m
 ## Opening range scanner
 
 Open Saved minutes and choose 5, 15 or 30 minutes. The scanner uses locally recorded equity ticks, omits symbols with gaps in the opening interval and compares the latest recorded completed minute close against the opening high and low. The IST column identifies stale readings. Export scan saves the displayed results.
+
+## Navigation and intraday scans
+
+Use Ctrl+K to find a tool, Enter to open the first match and Pin page to keep a shortcut in this browser. The Intraday scanner refreshes the local market snapshot every 30 seconds while visible. Gap fill means the session range reached the previous close. Gap and go requires an unfilled gap and a price beyond the open in the direction of the gap. Click a column to sort or export the filtered results. Check the feed timestamp on each row.

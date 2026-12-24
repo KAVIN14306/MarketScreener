@@ -7,7 +7,7 @@ const scans=[['All EQ',()=>true],['★ Watchlist',r=>watch.includes(r[0])],['Tra
 const labels=['Symbol','LTP ₹','Change %','Open','High','Low','Volume','52W high','52W low','30D %','Feed IST','Source']
 function desk(i,seed){scanRun++;
  $('body').oninput=null;page=i;request++;$('cards').style.display='none';$('foot').hidden=true;$('title').textContent=pages[i];$('stamp').textContent='';$('q').value='';$('q').oninput=()=>{if(page!==5){let v=$('q').value;desk(5);$('q').value=v}start=0;grid()}
- $('nav').innerHTML=[5,39,38,36,37,34,35,31,32,33,29,30,23,24,25,26,27,28,22,21,20,18,19,14,17,15,16,13,11,6,12,10,0,1,2,4,7,8,9].map(j=>btn(pages[j],'go('+j+')',i===j)).join('')
+ orbitNavigation(i)
  $('body').innerHTML=''
  if(i===39)return recordedMinutes()
  if(i===38)return eventDesk()
