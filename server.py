@@ -1,5 +1,5 @@
 from market import *
-import annual
+import annual,derivatives
 import automation,research as datasets,alerts_tg
 from stream import stream,ticks,flows
 from greeks import estimate
@@ -56,11 +56,17 @@ def research(s,kind):
 class Handler(BaseHTTPRequestHandler):
  def do_POST(self):
   host=self.headers.get('Host')
-  if self.path!='/rules' or host not in ('127.0.0.1:8765','localhost:8765') or self.headers.get('Origin')!='http://'+host or self.headers.get('Content-Type')!='application/json':return self.send_error(403)
+  if self.path not in ('/rules','/paper-derivatives') or host not in ('127.0.0.1:8765','localhost:8765') or self.headers.get('Origin')!='http://'+host or self.headers.get('Content-Type')!='application/json':return self.send_error(403)
   try:
    n=int(self.headers['Content-Length'])
    if not 0<n<4096:raise ValueError()
-   data=automation.api(json.loads(self.rfile.read(n)))
+   payload=json.loads(self.rfile.read(n))
+   if self.path=='/paper-derivatives':
+    try:
+     derivatives.action(payload)
+     data=derivatives.snapshot()
+    except Exception:return self.send_error(400)
+   else:data=automation.api(payload)
   except (ValueError,KeyError,TypeError,AttributeError,OverflowError):return self.send_error(400)
   self.send_response(200);self.send_header('Content-Type','application/json');self.end_headers();self.wfile.write(data)
  def do_GET(self):
@@ -69,7 +75,11 @@ class Handler(BaseHTTPRequestHandler):
   q=parse_qs(u.query);s=q.get('s',[''])[0]
   mime='application/json'
   try:
-   if name in ('/directory','/world'):
+   if name=='/contracts':data=json.dumps(derivatives.search(q['exchange'][0],q['kind'][0],s)).encode()
+   elif name=='/contract-quote':data=json.dumps(derivatives.quote(derivatives.catalog(derivatives.today())[s])).encode()
+   elif name=='/paper-derivatives':data=derivatives.snapshot()
+   elif name=='/minute-day':data=json.dumps(derivatives.minute_day(s,q['expiry'][0],q['strike'][0],q['kind'][0],q['date'][0])).encode()
+   elif name in ('/directory','/world'):
     from breadth import directory,global_markets
     data=json.dumps(directory() if name=='/directory' else global_markets()).encode()
    elif name=='/pulse':
@@ -97,7 +107,7 @@ class Handler(BaseHTTPRequestHandler):
    elif name=='/quotes':
     d=json.loads(path.read_bytes())
     data=json.dumps({a[0]:[a[1],a[10]] for a in d['rows'] if a[11]=='Angel One'}).encode()
-   elif name in ('/','/studio.js','/portfolio.js','/radar.js','/pulse.js','/strategy.js','/bots.js','/insights.js','/research.js','/index.html','/app.js','/pro.js','/quotes.js'):
+   elif name in ('/','/studio.js','/portfolio.js','/radar.js','/derivatives.js','/pulse.js','/strategy.js','/bots.js','/insights.js','/research.js','/index.html','/app.js','/pro.js','/quotes.js'):
     f=root/('index.html' if name=='/' else name[1:])
     data=f.read_bytes();mime='text/html' if f.suffix=='.html' else 'text/javascript'
    else:return self.send_error(404)
@@ -107,6 +117,7 @@ class Handler(BaseHTTPRequestHandler):
   self.send_response(200);self.send_header('Content-Type',mime+'; charset=utf-8');self.send_header('Cache-Control','no-store');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
 if __name__=='__main__':
  srv=ThreadingHTTPServer(('127.0.0.1',8765),Handler)
+ threading.Thread(target=derivatives.run,daemon=True).start()
  threading.Thread(target=annual.update,daemon=True).start()
  threading.Thread(target=alerts_tg.notify,daemon=True).start()
  threading.Thread(target=automation.run,daemon=True).start()

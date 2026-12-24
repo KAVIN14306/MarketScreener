@@ -1,14 +1,16 @@
 let scanRun=0,ranked=[]
-pages.push('NSE universe','Option chain','Paper & journal','Compare','Calculators','NSE indices','FII / DII','Exchange news','Bots & alerts','Fundamentals','Surveillance','Expired options','Market lab','Chart Studio','Portfolio Lab','IPO tracker','Pre-market','Sentiment','Morning brief','Stock radar','My lists','Sector map','Intraday','Journal notes')
+pages.push('NSE universe','Option chain','Paper & journal','Compare','Calculators','NSE indices','FII / DII','Exchange news','Bots & alerts','Fundamentals','Surveillance','Expired options','Market lab','Chart Studio','Portfolio Lab','IPO tracker','Pre-market','Sentiment','Morning brief','Stock radar','My lists','Sector map','Intraday','Journal notes','Derivatives desk','Minute replay')
 pages[0]='Index pulse';pages[1]='Daily scans · 50';pages[2]='Sector map · 50';pages[3]='Saved · 50';pages[4]='Strategy lab'
 let universe=[],marketInfo={},start=0,order=2,direction=-1,mode=2,tiles=false,filtered=[],picked=[],paper=JSON.parse(localStorage.paper||'[]'),alerts=JSON.parse(localStorage.alerts||'{}'),request=0
 const money=n=>n==null?'—':fmt(+n),num=n=>Number(n).toLocaleString('en-IN'),field=(id,label,v='')=>'<label>'+label+' <input style="width:110px" type=number step=any id="'+id+'" value="'+v+'"></label>',val=id=>Number($(id).value)
 const scans=[['All EQ',()=>true],['★ Watchlist',r=>watch.includes(r[0])],['Traded',r=>r[6]>0],['Gainers',r=>r[2]>0&&r[6]>0],['Losers',r=>r[2]<0&&r[6]>0],['Open = low',r=>r[3]>0&&r[3]===r[5]],['Open = high',r=>r[3]>0&&r[3]===r[4]],['Gap up',r=>r[12]>0&&r[3]>1.02*r[12]],['Gap down',r=>r[3]>0&&r[3]<.98*r[12]],['Near 52W high',r=>r[7]>0&&r[1]>=.98*r[7]],['Near 52W low',r=>r[8]>0&&r[1]<=1.02*r[8]],['Under ₹50',r=>r[1]<50],['30D momentum',r=>r[9]>=10],['At day high',r=>r[1]===r[4]&&r[6]>0]]
 const labels=['Symbol','LTP ₹','Change %','Open','High','Low','Volume','52W high','52W low','30D %','Feed IST','Source']
-function desk(i){scanRun++;
+function desk(i,seed){scanRun++;
  $('body').oninput=null;page=i;request++;$('cards').style.display='none';$('foot').hidden=true;$('title').textContent=pages[i];$('stamp').textContent='';$('q').value='';$('q').oninput=()=>{if(page!==5){let v=$('q').value;desk(5);$('q').value=v}start=0;grid()}
- $('nav').innerHTML=[5,23,24,25,26,27,28,22,21,20,18,19,14,17,15,16,13,11,6,12,10,0,1,2,4,7,8,9].map(j=>btn(pages[j],'go('+j+')',i===j)).join('')
+ $('nav').innerHTML=[5,29,30,23,24,25,26,27,28,22,21,20,18,19,14,17,15,16,13,11,6,12,10,0,1,2,4,7,8,9].map(j=>btn(pages[j],'go('+j+')',i===j)).join('')
  $('body').innerHTML=''
+ if(i===29)return derivativesDesk()
+ if(i===30)return minuteDesk(seed)
  if(i>=23)return radarPage(i)
  if(i===8)return compareFive()
  if(i===20)return issueTracker()

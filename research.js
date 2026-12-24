@@ -107,6 +107,10 @@ async function loadSeries(){
  let spot=d[0][2].at(-1)[4]
  let nearest=d.reduce((i,c,j)=>Math.abs(c[0]-spot)<Math.abs(d[i][0]-spot)?j:i,0)
  target.innerHTML='<h2>'+safeText(symbol)+' · '+expiry+' · '+d.length+' contracts</h2><div class=row><select id=pick>'+d.map(([k,t],j)=>'<option value="'+j+'" '+(j===nearest?'selected':'')+'>'+k+' '+t+'</option>').join('')+'</select><select id=side><option>Long</option><option>Short</option></select>'+field('lots','Lots',1)+field('fees','Total costs ₹',0)+'</div><p id=dates></p><div id=bt></div>'
+ const minute=document.createElement('button')
+ minute.textContent='Replay selected contract by minute'
+ minute.onclick=()=>{const [strike,kind,bars]=d[val('pick')],date=bars[val('date0')][0];desk(30,{symbol,expiry,strike,kind,date,lot:bars[0][5]})}
+ $('dates').before(minute)
  $('pick').onchange=chooseSeries
  for(let id of ['side','lots','fees'])$(id).oninput=simulate
  chooseSeries()

@@ -79,3 +79,19 @@ IPO tracker uses NSE current issues and the upcoming calendar. The calendar can 
 Option chain offers six same-expiry presets, adjustable lots, net Greeks and expiry payoff over nonnegative spot prices. Expired options includes a two-to-eight-leg daily replay on the existing 2–15 calendar day archive. It uses the first underlying close for preset selection and defaults to the following session. Choose entry open or close and a shared exit date. Only dates observed across all legs contribute to the marked P&L and drawdown. Costs are subtracted once. Expiry uses intrinsic value. Independent quotes may not represent simultaneous fills. A strictly positive or negative payoff everywhere triggers an inconsistency warning. Selection requires expiry-day volume and introduces hindsight bias. No broker orders, margin, slippage or physical delivery are simulated.
 
 Run `node test_strategy.js` and `python -m unittest test_pulse` for the new checks.
+
+## Minute replay
+
+Select Minute replay or choose an archived contract in Expired options and open its selected entry session. The default example is NIFTY 25500 CE on 22 December 2026. Orbit resolves the instrument ID from the session-specific NSE derivatives archive. It requests ONE_MINUTE candles from Angel One, checks their range against the NSE daily contract and caches successful responses under cache. Coverage varies. Missing minutes are skipped and daily bars are never expanded into a synthetic intraday path. A CSV can supply one session with columns timestamp,open,high,low,close,volume. Use YYYY-MM-DD HH:MM IST. CSV contract identity and lot size are user supplied.
+
+Play reveals one observation per second at 1x. Long, Short and Exit simulate at the next available recorded open. Restart and seek clear the temporary practice ledger. Open positions remain marked at close. No trades are sent.
+
+## Derivatives desk
+
+Select NFO or MCX and Futures or Options. Enter a trading symbol prefix and choose Find contracts. Search returns up to 100 matches. Narrow the prefix for additional strikes. Check expiry, side, number of lots and costs. For NFO the instrument master supplies the lot multiplier. MCX requires the verified INR change per one price point per lot. A wrong multiplier changes the simulated result.
+
+Manual tickets and automated paper rules use an independent local ledger in cache/paper_derivatives.json. No broker order API is used. Cash and margin are not reserved. Exit before expiry. Expired open tickets become inactive and unsettled. The app does not simulate funds, exercise, physical delivery, slippage, order-book liquidity or automatic session closing.
+
+Bots poll while the server runs. Quotes older than 45 seconds are ignored. Each active contract adds polling latency. Above and Below test a level on fresh quotes. Channel compares against the prior N first-observed minute samples in the same session. Risk controls include price stop, target, trailing stop, holding time, total entries, cooldown and a cumulative per-rule loss cap. All exits require fresh observations. Gaps, outages and sampling can cause a larger loss. Stop an idle rule or use Exit & stop for an open rule. Rules persist across server restarts.
+
+Checks include `python -m unittest test_derivatives` and `node test_minutes.js`.
