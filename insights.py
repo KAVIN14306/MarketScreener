@@ -1,0 +1,122 @@
+import csv, datetime as dt, io, zipfile, threading, time
+from collections import defaultdict
+from research import cache, pull, base, today
+from history_cache import cash
+
+def change(a,b):
+ if b>0:return round(100*(a/b-1),2)
+
+def signals(bars):
+ o,h,l,c,vol,prev,delivery=bars[-1]
+ prices=[b[3] for b in bars]
+ n=len(prices)
+ def mean(k):return sum(prices[-k:])/k
+ def ret(k):return change(c,prices[-1-k]) if n>k else None
+ volume=sum(b[4] for b in bars[-51:-1])
+ spike=round(vol*50/volume,2) if n>50 and volume else None
+ rsi=stage=pattern=None
+ if n>=15:
+  diff=[y-x for x,y in zip(prices[-15:],prices[-14:])]
+  total=sum(map(abs,diff))
+  if total:rsi=round(100*sum(max(0,x) for x in diff)/total,1)
+ if n>=222:
+  stage=c>mean(50)>mean(150)>mean(200)>sum(prices[-222:-22])/200
+ if n>=56:
+  prior=bars[-56:-1]
+  pattern='Breakout' if c>max(b[1] for b in prior) else 'Breakdown' if c<min(b[2] for b in prior) else 'Range'
+ candle='Doji' if abs(c-o)<=.1*(h-l) else 'Hammer' if min(o,c)-l>=2*abs(c-o) and h-max(o,c)<=abs(c-o) else 'Bull' if c>o else 'Bear'
+ return [c,change(c,prev),delivery,vol,spike,ret(5),ret(21),ret(63),None,rsi,pattern,candle,None if stage is None else ('Yes' if stage else 'No'),n]
+
+from functools import lru_cache
+
+@lru_cache(maxsize=265)
+def session(f):
+ rows={}
+ with f.open(encoding='utf-8-sig',newline='') as src:
+  for r in csv.reader(src):
+   if len(r)<15 or r[1].strip() not in ('EQ','BE','BZ'):continue
+   s=r[0].strip()
+   if s in rows:continue
+   try:rows[s]=tuple(float(r[i]) for i in (4,5,6,8,10,3))+(None if r[14].strip() in ('-','') else float(r[14]),)
+   except ValueError:continue
+ return rows
+
+def equity(end):
+ files=sorted((dt.datetime.strptime(f.stem[-8:],'%d%m%Y').date(),f) for f in cache.glob('sec_bhavdata_full_????????.csv'))
+ dates=[str(d) for d,f in files]
+ series=defaultdict(list)
+ for d,f in [(d,f) for d,f in files if not end or str(d)<=end][-260:]:
+  current=session(f)
+  for s,bar in current.items():series[s].append(bar)
+  date=str(d)
+ rows=[[s,*signals(series[s])] for s in sorted(current)]
+ ranked=sorted(set(r[8] for r in rows if r[8]!=None))
+ scores={v:round(100*i/(len(ranked)-1),1) for i,v in enumerate(ranked)} if len(ranked)>1 else {}
+ for r in rows:r[9]=scores.get(r[8])
+ return dict(date=date,dates=dates,rows=rows)
+
+def derivatives(f):
+ futures=[]
+ options=defaultdict(lambda:[0,0])
+ with zipfile.ZipFile(f) as z, z.open(z.namelist()[0]) as raw:
+  for r in csv.DictReader(io.TextIOWrapper(raw,encoding='utf-8-sig')):
+   s,e,k=r['TckrSymb'],r['XpryDt'],r['FinInstrmTp']
+   oi=float(r['OpnIntrst'] or 0)
+   if k in ('IDO','STO'):
+    options[s,e][r['OptnTp']=='PE']+=oi
+   elif k in ('IDF','STF') and float(r['TtlTradgVol'])>0:
+    c=float(r['ClsPric'])
+    p=change(c,float(r['PrvsClsgPric']))
+    delta=float(r['ChngInOpnIntrst'])
+    tag='Neutral' if not p or not delta else (('Long buildup' if p>0 else 'Short buildup') if delta>0 else ('Short covering' if p>0 else 'Long unwinding'))
+    futures.append([s,e,c,p,oi,delta,change(oi,oi-delta),tag])
+ for row in futures:
+  ce,pe=options[tuple(row[:2])]
+  row.extend([ce,pe,round(pe/ce,3) if ce else None])
+ return dict(date=r['TradDt'],rows=futures)
+
+lock=threading.Lock()
+memo={}
+def report(s):
+ key,_,end=s.partition(':')
+ if key=='index':return rotation(end)
+ if key not in ('equity','fo'):raise ValueError()
+ with lock:
+  now=time.time()
+  if now-memo.get(key,0)>900:
+   for i in range(10):
+    d=today()-dt.timedelta(days=i)
+    if d.weekday()>4 or (not i and dt.datetime.now(dt.timezone(dt.timedelta(hours=5.5))).hour<16):continue
+    try:
+     if key=='equity':cash(d)
+     else:
+      f=cache/d.strftime('BhavCopy_NSE_FO_0_0_0_%Y%m%d_F_0000.csv.zip')
+      if not f.exists():
+       data=pull(base+'content/fo/'+f.name)
+       if not zipfile.is_zipfile(io.BytesIO(data)):continue
+       f.write_bytes(data)
+     break
+    except Exception:continue
+   memo[key]=now
+  files=sorted(cache.glob('BhavCopy_NSE_FO_*.zip' if key=='fo' else 'sec_bhavdata_full_????????.csv'))
+  if not files:return dict(error='No NSE reports cached')
+  if end and end not in [dt.datetime.strptime(f.stem[-8:],'%d%m%Y').date().isoformat() for f in files if key=='equity']:raise ValueError()
+  stamp=(end,len(files),files[-1].name)
+  if memo.get(key+'stamp')!=stamp:
+   memo[key+'data']=equity(end) if key=='equity' else derivatives(files[-1])
+   memo[key+'stamp']=stamp
+  return memo[key+'data']
+
+indices=['Nifty 50','Nifty Bank','Nifty IT','Nifty Pharma','Nifty Auto','Nifty Metal','Nifty FMCG','Nifty Realty','Nifty Energy','Nifty Media','Nifty PSU Bank','Nifty Financial Services']
+index_lock=threading.Lock()
+def rotation(name):
+ from feeds import bhav
+ if name not in indices:raise ValueError()
+ with index_lock:
+  if time.time()-memo.get(name+'time',0)>3600:
+   data=bhav.call('get_index_history',indexName=name,months=12,endDate='today')['data']
+   rows=[[x['date'],x['close'],x.get('pe')] for x in data if x.get('close')]
+   if not rows:raise ValueError()
+   memo[name]=rows
+   memo[name+'time']=time.time()
+  return memo[name]

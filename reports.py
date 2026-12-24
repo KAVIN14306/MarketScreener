@@ -20,5 +20,9 @@ if __name__=='__main__':
 def replay(token):
  if not token.isdigit() or not any(x['token']==token and x['instrumenttype']=='OPTIDX' and x['name'] in ('NIFTY','BANKNIFTY') for x in master()):raise ValueError()
  now=dt.datetime.now(dt.timezone(dt.timedelta(hours=5.5)))
- rows=angel.call('get_candle_data',exchange='NFO',symboltoken=token,interval='FIVE_MINUTE',fromdate=str(now.date()-dt.timedelta(days=7))+' 09:15',todate=now.strftime('%Y-%m-%d %H:%M'))['data']
+ for days in (7,1):
+  result=angel.call('get_candle_data',exchange='NFO',symboltoken=token,interval='FIVE_MINUTE',fromdate=str(now.date()-dt.timedelta(days=days))+' 09:15',todate=now.strftime('%Y-%m-%d %H:%M'))
+  rows=result.get('data')
+  if rows or '403' not in str(result.get('error')):break
+ if not rows:raise ValueError('Candle history unavailable')
  return [[x[0][:16].replace('T',' '),*x[1:6]] for x in rows if '09:15'<=x[0][11:16]<'15:30']

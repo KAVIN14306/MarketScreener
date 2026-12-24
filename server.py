@@ -70,6 +70,9 @@ class Handler(BaseHTTPRequestHandler):
    elif name in ('/actions','/indices','/intraday'):data=json.dumps(research(s,name[1:])).encode()
    elif name=='/report':data=json.dumps(report(s)).encode()
    elif name=='/replay':data=json.dumps(replay(s)).encode()
+   elif name=='/desk':
+    from insights import report as desk_report
+    data=json.dumps(desk_report(s)).encode()
    elif name=='/annual':data=annual.snapshot(s)
    elif name=='/research':data=json.dumps(datasets.report_data(s)).encode()
    elif name=='/expired':data=json.dumps(datasets.expired(s,q['expiry'][0],int(q['days'][0]))).encode()
@@ -82,7 +85,7 @@ class Handler(BaseHTTPRequestHandler):
    elif name=='/quotes':
     d=json.loads(path.read_bytes())
     data=json.dumps({a[0]:[a[1],a[10]] for a in d['rows'] if a[11]=='Angel One'}).encode()
-   elif name in ('/','/bots.js','/research.js','/index.html','/app.js','/pro.js','/quotes.js'):
+   elif name in ('/','/bots.js','/insights.js','/research.js','/index.html','/app.js','/pro.js','/quotes.js'):
     f=root/('index.html' if name=='/' else name[1:])
     data=f.read_bytes();mime='text/html' if f.suffix=='.html' else 'text/javascript'
    else:return self.send_error(404)

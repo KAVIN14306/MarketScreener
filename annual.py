@@ -2,7 +2,8 @@
 import datetime as dt,json,math,time,threading,re,queue
 from pathlib import Path
 from urllib.parse import quote
-import requests
+import requests,concurrent.futures,csv
+local=threading.local()
 from feeds import cache
 from research import report_data
 folder=cache/'annual'
@@ -28,7 +29,8 @@ def fetch(s):
  ticker=s+'.NS'
  url='https://query1.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/'+quote(ticker,safe='')
  end=int(time.time())
- r=requests.get(url,params=dict(symbol=ticker,type=','.join('annual'+k for k in fields),period1=end-5*366*86400,period2=end),headers={'User-Agent':'Mozilla/5.0'},timeout=16)
+ if not hasattr(local,"client"):local.client=requests.Session()
+ r=local.client.get(url,params=dict(symbol=ticker,type=','.join('annual'+k for k in fields),period1=end-5*366*86400,period2=end),headers={'User-Agent':'Mozilla/5.0'},timeout=16)
  r.raise_for_status()
  result=r.json()['timeseries']['result']
  years={}
@@ -42,16 +44,28 @@ def fetch(s):
  return calculate(years)
 priority=queue.Queue()
 known=set()
+companies={}
 results={}
 pending=set()
 lock=threading.Lock()
 message='Preparing annual statements'
-def filename(s):return folder/('eq_'+s+'.json')
+def filename(s):return folder/('eq_'+quote(s,safe='&')+'.json')
 def read():
- pe=report_data('PE')['data']['rows']
+ f=cache/'listed.csv'
+ if not f.exists() or time.time()-f.stat().st_mtime>86400:
+  from research import pull,base
+  try:
+   raw=pull(base+'content/equities/EQUITY_L.csv')
+   if b'NAME OF COMPANY' in raw[:120] and raw.count(b'\n')>1000:f.write_bytes(raw)
+  except Exception:
+   if not f.exists():raise
+ with f.open(encoding='utf-8-sig') as src:
+  listed={r[0].strip():[r[1],r[2].strip()] for r in list(csv.reader(src))[1:] if len(r)>=3}
  primary='RELIANCE TCS SUZLON HDFCBANK INFY ITC SBIN MARUTI LT ICICIBANK BHARTIARTL SUNPHARMA TITAN WIPRO'.split()
- names=list(dict.fromkeys(primary+[x[0] for x in pe]))
- known.update(s for s in names if re.fullmatch('[A-Z0-9&-]{1,25}',s))
+ names=list(dict.fromkeys(primary+list(listed)))
+ with lock:
+  companies.clear();companies.update(listed)
+  known.clear();known.update(listed)
  for s in names:
   if s not in known:continue
   file=filename(s)
@@ -61,39 +75,50 @@ def read():
     if time.time()-file.stat().st_mtime<86400:continue
    except ValueError:pass
   yield s
+failures=set()
+pause_until=0
+def load_one(s):
+ global pause_until
+ f=filename(s)
+ if f.exists() and time.time()-f.stat().st_mtime<86400:return
+ try:
+  data=fetch(s)
+  with lock:
+   temp=f.with_suffix('.tmp')
+   temp.write_text(json.dumps(data,allow_nan=False));temp.replace(f)
+   results[s]=data
+   failures.discard(s)
+ except requests.HTTPError as exc:
+  if exc.response.status_code==429:pause_until=time.time()+300
+  failures.add(s)
+ except Exception:failures.add(s)
 def update():
  global message
- while True:
-  try:
-   todo=list(read())
-   while todo or not priority.empty():
-    s=priority.get() if not priority.empty() else todo.pop(0)
-    pending.discard(s)
-    file=filename(s)
-    if file.exists() and time.time()-file.stat().st_mtime<86400:continue
-    try:
-     data=fetch(s)
-     tmp=file.with_suffix('.tmp')
-     tmp.write_text(json.dumps(data));tmp.replace(file)
-     with lock:results[s]=data
+ with concurrent.futures.ThreadPoolExecutor(4) as pool:
+  while True:
+   try:
+    todo=list(read())
+    active={}
+    while todo or active or not priority.empty():
+     active={s:f for s,f in active.items() if not f.done()}
+     if time.time()<pause_until:
+      message='Provider rate limit · paused';time.sleep(5);continue
      message='Loading annual results'
-    except requests.HTTPError as exc:
-     if exc.response.status_code==429:
-      message='Provider rate limit · waiting five minutes';todo.insert(0,s);time.sleep(300)
-    except Exception:pass
-    time.sleep(.65)
-   message='Cached annual results'
-   for _ in range(1800):
-    if not priority.empty():break
-    time.sleep(2)
-  except Exception:
-   message='Retrying annual data';time.sleep(60)
+     if len(active)>=4:time.sleep(.15);continue
+     if not priority.empty():s=priority.get()
+     elif todo:s=todo.pop(0)
+     else:time.sleep(.1);continue
+     pending.discard(s)
+     if s not in active:active[s]=pool.submit(load_one,s)
+     time.sleep(.25)
+    message='Pass complete'
+    for _ in range(300):
+     if not priority.empty():break
+     time.sleep(2)
+   except Exception:
+    message='Retrying annual data';time.sleep(30)
 def snapshot(s):
  with lock:
-  if s in known and s not in results and s not in pending:
+  if s in known and s not in results and s not in pending and s not in failures:
    pending.add(s);priority.put(s)
-  return json.dumps(dict(rows={k:[v['date'],*v['metrics']] for k,v in results.items() if v},detail=results.get(s),processed=len(results),total=len(known),status=message)).encode()
-if __name__=='__main__':
- for s in ('RELIANCE','TCS','HDFCBANK','SUZLON'):
-  d=fetch(s);print(s,d['date'],d['metrics'],flush=True)
-  filename(s).write_text(json.dumps(d))
+  return json.dumps(dict(rows={k:[v['date'],*v['metrics']] for k,v in results.items() if v and k in known},detail=results.get(s),processed=len(known.intersection(results)),total=len(known),symbols=sorted(known),companies=companies,missing=sum(v is None for k,v in results.items() if k in known),failed=len(known & failures),complete=sum(bool(v) and None not in v['metrics'] for k,v in results.items() if k in known),status=message)).encode()

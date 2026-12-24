@@ -12,7 +12,7 @@ async function telegramStatus(){
 async function fundamentals(){
  const cols=['Symbol','P/E','Adj. P/E','Yield %','FY ended','ROE %','ROCE %','Debt / equity','Revenue YoY %','Profit YoY %']
  const inputs=[['roe','Min ROE %'],['roce','Min ROCE %'],['debt','Max debt / equity'],['revenue','Min revenue growth %'],['profit','Min profit growth %']]
- $('body').innerHTML='<section class=hero><div class=row><strong>Company fundamentals</strong><span class=push id=coverage>Loading financials…</span></div><p id=source></p></section><section><div class=row><input id=peSymbol placeholder="Filter symbol" aria-label="Filter symbol"><select id=screen><option>All symbols</option><option>Positive P/E</option><option>P/E under 15</option><option>Below adjusted P/E</option><option>Missing P/E</option></select>'+field('maxPE','Max P/E')+field('minYield','Min earnings yield %')+'</div><div class=row style="margin:18px 0">'+inputs.map(([id,l])=>field(id,l)).join('')+'</div><div class=row><label><input type=checkbox id=complete> All five metrics available</label><button id=clearAll>Clear filters</button><button id=exportAnnual>Export CSV</button><b class=push id=matches></b></div><div class=row style="margin-top:12px"><small id=range></small><button class=push id=prevAnnual>Previous</button><button id=nextAnnual>Next</button></div><details style="margin:16px 0"><summary style="cursor:pointer">How these figures are calculated</summary><p>ROE = net income / average shareholders’ equity. ROCE = EBIT / average (total assets − current liabilities). Debt / equity = fiscal year-end total debt / shareholders’ equity.</p><p>Growth compares operating revenue and net income against the prior fiscal year. Non-positive bases, unmatched periods and missing figures show — and fail active filters. Returns require positive opening and closing capital. Bank ROCE may be unavailable.</p><p>Ratios use unrounded values. Select a company to inspect the annual inputs. Annual data and P/E have separate dates.</p></details><div id=peRows>Fetching results…</div></section>'
+ $('body').innerHTML='<section class=hero><div class=row><strong>Company fundamentals</strong><span class=push id=coverage>Loading financials…</span></div><p id=source></p></section><section><div class=row><input id=peSymbol placeholder="Symbol or company" aria-label="Filter symbol"><select id=screen><option>All symbols</option><option>Positive P/E</option><option>P/E under 15</option><option>Below adjusted P/E</option><option>Missing P/E</option></select>'+field('maxPE','Max P/E')+field('minYield','Min earnings yield %')+'</div><div class=row style="margin:18px 0">'+inputs.map(([id,l])=>field(id,l)).join('')+'</div><div class=row><label><input type=checkbox id=complete> All five metrics available</label><button id=quality>Quality</button><button id=growth>Growth</button><button id=clearAll>Clear filters</button><button id=exportAnnual>Export CSV</button><b class=push id=matches></b></div><div class=row style="margin-top:12px"><small id=range></small><button class=push id=prevAnnual>Previous</button><button id=nextAnnual>Next</button></div><details style="margin:16px 0"><summary style="cursor:pointer">How these figures are calculated</summary><p>ROE = net income / average shareholders’ equity. ROCE = EBIT / average (total assets − current liabilities). Debt / equity = fiscal year-end total debt / shareholders’ equity.</p><p>Growth compares operating revenue and net income against the prior fiscal year. Non-positive bases, unmatched periods and missing figures show — and fail active filters. Returns require positive opening and closing capital. Bank ROCE may be unavailable.</p><p>Ratios use unrounded values. Select a company to inspect the annual inputs. Annual data and P/E have separate dates.</p></details><div id=peRows>Fetching results…</div></section>'
  const el=$('peRows')
  let data,stats,sort=5,dir=-1,rows=[],timer,lookup=0,offset=0
  const query=()=>$('peSymbol').value.toUpperCase().trim()
@@ -21,11 +21,13 @@ async function fundamentals(){
   let search=query(),mode=$('screen').selectedIndex
   let tests=[['maxPE',1,-1],['minYield',3,1],...inputs.map(([id],i)=>[id,i+5,i===2?-1:1])].filter(([id])=>$(id).value!=='').map(([id,i,d])=>[i,d,val(id)])
   let loaded=Object.keys(stats.rows).length
-  $('coverage').textContent=loaded+' annual records · '+stats.processed+' / '+stats.total+' checked'
+  $('coverage').textContent=loaded+' annual records · '+stats.processed+' / '+stats.total+' checked · '+stats.complete+' with all five · '+stats.missing+' unavailable · '+stats.failed+' failed'
   $('source').textContent='NSE P/E · '+data.date+'   |   Yahoo Finance annual statements · '+stats.status
   rows=[]
-  for(let [s,p,a] of data.rows){
-   if(!s.includes(search)||![true,p,p&&p<15,p&&a&&p<a,!p][mode])continue
+  const prices=new Map(data.rows.map(r=>[r[0],r]))
+  for(let s of stats.symbols){
+   let [,p,a]=prices.get(s)||[s,null,null]
+   if(!(s+" "+stats.companies[s][0].toUpperCase()).includes(search)||![true,p,p&&p<15,p&&a&&p<a,!p][mode])continue
    let row=[s,p,a,p?100/p:null,...(stats.rows[s]||Array(6).fill(null))]
    if($('complete').checked&&row.slice(5).includes(null))continue
    if(tests.every(([i,d,v])=>row[i]!=null&&d*(row[i]-v)>=0))rows.push(row)
@@ -43,7 +45,7 @@ async function fundamentals(){
  async function refresh(s=''){
   let ticket=++lookup
   try{
-   if(!data)data=(await api('/research?s=PE')).data
+   if(!data?.rows?.length)data=await api('/research?s=PE').then(r=>r.data?.rows?r.data:null).catch(()=>null)||{date:'unavailable',rows:[]}
    let next=await api('/annual?s='+encodeURIComponent(s))
    if(!el.isConnected||ticket!==lookup)return
    stats=next;draw()
@@ -54,7 +56,7 @@ async function fundamentals(){
   if(h){let i=+h.dataset.i;dir=i===sort?-dir:-1;sort=i;offset=0;draw();return}
   if(!r)return
   let symbol=rows[+r.dataset.row][0],box=$('detail')
-  box.innerHTML='<div class=row><h2>'+safeText(symbol)+' · Annual inputs</h2><button class=push onclick="this.closest(&quot;dialog&quot;).close()">Close</button></div><div id=values>Checking statements…</div>'
+  box.innerHTML='<div class=row><h2>'+safeText(symbol)+' · '+safeText(stats.companies[symbol].join(' · '))+' · Annual inputs</h2><button class=push onclick="this.closest(&quot;dialog&quot;).close()">Close</button></div><div id=values>Checking statements…</div>'
   box.showModal()
   let target=$('values')
   try{
@@ -67,6 +69,9 @@ async function fundamentals(){
  let controls=['peSymbol','screen','maxPE','minYield','complete',...inputs.map(a=>a[0])]
  for(let id of controls)$(id).oninput=()=>{offset=0;draw();if(id==='peSymbol'){clearTimeout(timer);timer=setTimeout(()=>{if(el.isConnected)refresh(query())},400)}}
  $('clearAll').onclick=()=>{for(let id of controls)$(id).value='';$('screen').selectedIndex=0;$('complete').checked=false;sort=5;dir=-1;offset=0;draw()}
+ for(const [id,values] of [['quality',[15,15,0.5]],['growth',['','','',15,20]]]){
+  $(id).onclick=()=>{$('clearAll').click();values.forEach((v,i)=>$(inputs[i][0]).value=v);draw()}
+ }
  $('exportAnnual').onclick=()=>{let a=document.createElement('a');a.download='orbit-fundamentals.csv';a.href=URL.createObjectURL(new Blob([ [cols,...rows].map(r=>r.join(',')).join('\n') ]));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
  await refresh()
  let poll=setInterval(()=>{if(!el.isConnected)clearInterval(poll);else if(!document.hidden)refresh(query())},15000)
