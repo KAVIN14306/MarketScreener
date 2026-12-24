@@ -37,6 +37,18 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 header>select,.night header>select{background:#19304c;color:#e0eeff;border-color:#36516e}
 header>select option{background:#19304c;color:white}
 @media(max-width:740px){header>select{width:42%}header #q{width:54%}.orbitTabs,.orbitLinks{scroll-snap-type:x proximity}.orbitTabs button,.orbitLinks button{scroll-snap-align:start}}
+#dayMetrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:20px}
+#dayMetrics button{text-align:left;border-radius:14px;padding:16px;background:linear-gradient(125deg,#112942,#164354);color:#d4ebf8;border:2px solid transparent}
+#dayMetrics button[aria-pressed=true],#dayMetrics button:hover{border-color:#17caa2}
+#dayMetrics span{font-size:13px}#dayMetrics b{display:block;font-size:26px;color:#fff;margin-top:5px}
+#dayMetrics button:nth-child(2) b{color:#60e6bc}#dayMetrics button:nth-child(3) b{color:#ffa0ac}
+#dayDates{font-size:13px;line-height:1.6}#dayRows tbody tr{cursor:pointer}#dayRows td{vertical-align:middle}#dayRows svg{display:block}
+@media(max-width:700px){#dayMetrics{grid-template-columns:1fr 1fr;gap:8px}#dayMetrics button{padding:10px}#dayPanel{padding:12px}}
+#dayPanel summary{cursor:pointer;color:#138974;font-weight:600}
+#dayRows th{white-space:nowrap}
+#dayRows tbody tr:hover td{background:#e7f6f2;color:#124c4b}
+.night #dayRows tbody tr:hover td{background:#20425a;color:white}
+@media(max-width:700px){#dayPanel>.row{display:grid;grid-template-columns:1fr 1fr;gap:6px}#dayPanel>.row>*{width:100%;min-width:0;padding:8px}#dayPanel #dayMetrics{margin-bottom:12px}#dayDates{font-size:12px;margin:8px 0}#dayRows p{margin:6px 0}}
 </style>
 <header><strong><i>◉</i> Orbit</strong><div class=toolBox><input id=toolFinder type=search placeholder="Find a tool   Ctrl K" aria-label="Find a tool" autocomplete=off><div id=toolHits hidden></div></div><button id=palette>Dark mode</button><nav id=nav></nav><input class=push id=q type=search placeholder="Search stocks  /" aria-label="Search stocks"></header>
 <main><div id=alarm role=status class=up></div><div class=row><h1 id=title>Market pulse</h1><span class=push id=stamp>Loading daily history…</span></div><div id=cards class=grid></div><div id=body></div><footer id=foot></footer></main><dialog id=detail></dialog>

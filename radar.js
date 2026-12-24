@@ -97,22 +97,53 @@ function gapState(r){
  return [filled?'Filled':'Open',range,!filled&&(up?price>open:price<open)?(up?'Up':'Down'):null]
 }
 function dayDesk(box,dir,live){
- box.innerHTML='<section><div class=row><input id=daySearch placeholder="F&O symbol"><select id=dayFilter><option>All</option><option>Above VWAP</option><option>Below VWAP</option><option>Gap ≥ 1%</option><option>Gap ≤ −1%</option><option>Lower circuit</option><option>Gap filled</option><option>Unfilled gap</option><option>Gap and go up</option><option>Gap and go down</option><option>Upper circuit</option></select><button id=dayCsv>Export CSV</button><button id=dayRefresh>Refresh</button></div><p>Click a row for the first 15-minute range and volume. Prices are rolling snapshots. VWAP uses the broker average price when supplied.</p><div id=dayDetail></div><div id=dayRows></div></section>'
+ box.innerHTML='<section id=dayPanel><div id=dayMetrics></div><div class=row><input id=daySearch placeholder="F&O symbol"><select id=dayFilter><option>All</option><option>Above VWAP</option><option>Below VWAP</option><option>Gap ≥ 1%</option><option>Gap ≤ −1%</option><option>Lower circuit</option><option>Gap filled</option><option>Unfilled gap</option><option>Gap and go up</option><option>Gap and go down</option><option>Upper circuit</option><option>Above prior high</option><option>Below prior low</option><option>Relative volume 2x+</option><option>RSI 70+</option><option>RSI 30 or less</option></select><button id=dayCsv>Export CSV</button><button id=dayRefresh>Refresh</button></div><p id=dayDates></p><details><summary>How to read the scan</summary><p>Click a row for the opening range and volume. VWAP uses the broker average price. RVOL compares cumulative volume with 15 full sessions. RSI uses 14 simple price changes. Trend lines include the current price. Range % measures price from daily low to high. Gap and go requires an unfilled gap and continuation beyond the open. Check individual IST timestamps.</p></details><div id=dayDetail></div><div id=dayRows></div></section>'
  let ticket=0,sort=5,direction=-1
- const head=['Stock','Price','Day %','Gap %','VWAP','Volume','High','Low','Lower band','Upper band','IST','Gap state','Range %','Gap and go','Industry']
+ const head=['Stock','Price','Day %','Gap %','VWAP','Volume','High','Low','Lower band','Upper band','IST','Gap state','Range %','Gap and go','Industry','Prior high','Prior low','RVOL','RSI 14','Prior range']
+ let base={rows:{}},session='',loading=false
+ async function baseline(){
+  const date=dir.fo.map(s=>quoteDate(live[s]?.[10])).sort().at(-1)
+  if(!date||loading||date===session)return
+  loading=true
+  try{
+   const data=await api('/day-baseline?date='+date)
+   if(!box.isConnected)return
+   base=data;session=date;draw()
+  }catch{if(box.isConnected)$('dayDates').textContent='Prior sessions unavailable'}
+  finally{loading=false}
+ }
  function draw(){
   const rows=dir.fo.map(s=>{
    const r=live[s]||[]
-   return [s,r[1],r[2],r[12]&&r[3]?+(100*(r[3]/r[12]-1)).toFixed(2):null,r[13]||null,r[6],r[4],r[5],r[14],r[15],r[10],...gapState(r),dir.members[s]?.[0]]
-  }).filter(r=>r[0].includes($('daySearch').value.toUpperCase())&&[true,r[4]&&r[1]>r[4],r[4]&&r[1]<r[4],r[3]>=1,r[3]<=-1,r[8]>0&&r[1]===r[8],r[11]==='Filled',r[11]==='Open',r[13]==='Up',r[13]==='Down',r[9]>0&&r[1]===r[9]][$('dayFilter').selectedIndex])
-  rows.sort((a,b)=>{
+   return [s,r[1],r[2],r[12]&&r[3]?+(100*(r[3]/r[12]-1)).toFixed(2):null,r[13]||null,r[6],r[4],r[5],r[14],r[15],r[10],...gapState(r),dir.members[s]?.[0],...intradayLevels(r,quoteDate(r[10])===session?base.rows[s]:null)]
+  })
+  const metrics=[['F&O universe',0,rows.length],['Above prior high',11,rows.filter(r=>r[19]==='Above').length],['Below prior low',12,rows.filter(r=>r[19]==='Below').length],['RVOL 2x+',13,rows.filter(r=>r[17]>=2).length]]
+  const valid=rows.filter(r=>r[19]).length
+  $('dayMetrics').innerHTML=metrics.map(([label,id,n])=>'<button data-scan="'+id+'" aria-pressed="'+($('dayFilter').selectedIndex===id)+'"><span>'+label+'</span><b>'+(id&&!valid?'—':n)+'</b></button>').join('')
+  $('dayMetrics').onclick=e=>{const b=e.target.closest('button');if(b){$('dayFilter').selectedIndex=+b.dataset.scan;$('daySearch').value='';draw()}}
+  $('dayDates').textContent=base.date?'Quote session '+session+' | NSE reference '+base.date+' | '+valid+' matched':'Loading prior sessions...'
+  const filtered=rows.filter(r=>r[0].includes($('daySearch').value.toUpperCase())&&[true,r[4]&&r[1]>r[4],r[4]&&r[1]<r[4],r[3]>=1,r[3]<=-1,r[8]>0&&r[1]===r[8],r[11]==='Filled',r[11]==='Open',r[13]==='Up',r[13]==='Down',r[9]>0&&r[1]===r[9],r[19]==='Above',r[19]==='Below',r[17]>=2,r[18]>=70,r[18]!=null&&r[18]<=30][$('dayFilter').selectedIndex])
+  filtered.sort((a,b)=>{
    const x=a[sort],y=b[sort]
    if(x==null||y==null)return Number(x==null)-Number(y==null)
    return direction*(typeof x==='number'?x-y:String(x).localeCompare(String(y)))
   })
-  $('dayRows').innerHTML='<p>'+rows.length+' matches &middot; Range % measures price from daily low to high. Gap and go requires an unfilled gap and continuation beyond the open.</p>'+dataTable(head.map((v,i)=>v+(i===sort?(direction>0?' &#9650;':' &#9660;'):'')),prettyRows(rows))
-  $('dayRows').querySelectorAll('th').forEach((th,i)=>{th.onclick=()=>{direction=sort===i?-direction:-1;sort=i;draw()}})
-  $('dayCsv').onclick=()=>wideCSV('orbit-intraday',head,rows)
+  $('dayRows').innerHTML='<p>'+filtered.length+' matches</p>'+dataTable(head.map((v,i)=>v+(i===sort?(direction>0?' &#9650;':' &#9660;'):'')),prettyRows(filtered))
+  const table=$('dayRows').querySelector('table')
+  const label=document.createElement('th')
+  label.textContent='Trend';table.tHead.rows[0].insertBefore(label,table.tHead.rows[0].cells[3])
+  table.querySelectorAll('tbody tr').forEach((tr,i)=>{
+   const r=filtered[i],cell=tr.insertCell(3)
+   if(r[19])cell.innerHTML=trendLine(base.rows[r[0]][3].concat(r[1]))
+   if(Number.isFinite(r[2]))tr.cells[2].className=r[2]>=0?'up':'down'
+  })
+  const order=[0,1,2,3,18,19,20,16,17,4,5,6,7,8,9,10,11,12,13,14,15]
+  for(const tr of table.rows){
+   const cells=Array.from(tr.cells)
+   for(const i of order)tr.append(cells[i])
+  }
+  $('dayRows').querySelectorAll('th').forEach((th,j)=>{const col=order[j];if(col===3)return;const i=col>3?col-1:col;th.onclick=()=>{direction=sort===i?-direction:-1;sort=i;draw()}})
+  $('dayCsv').onclick=()=>wideCSV('orbit-intraday',head,filtered)
  }
  $('dayRows').onclick=async e=>{
   const s=e.target.closest('tbody tr')?.cells[0].textContent
@@ -136,7 +167,7 @@ function dayDesk(box,dir,live){
   try{
    const m=await api('/market')
    if(box.isConnected){
-    live=radarMap(m.rows)
+    live=radarMap(m.rows);baseline()
     const head=$('rdHead')
     if(head)head.textContent='Intraday | Snapshot assembled '+pulseTime(m.updated)+' | Check individual feed times'
     draw();refresh.textContent='Refresh'
@@ -146,7 +177,7 @@ function dayDesk(box,dir,live){
  }
  refresh.onclick=refreshQuotes
  const timer=setInterval(()=>{if(!box.isConnected)clearInterval(timer);else if(!document.hidden)refreshQuotes()},30000)
- draw()
+ draw();baseline()
 }
 async function compareFive(){
  $('body').innerHTML='<section><div class=row><input style="width:380px" id=five value="RELIANCE,INFY,TCS,HDFCBANK,SBIN"><button id=compareRun>Compare five</button><button id=seasonRun>Seasonality scan</button><select id=seasonMonth></select></div><p id=compareMsg></p><div id=compareData></div></section>'
@@ -302,3 +333,25 @@ function initAlerts(){
 }
 if(typeof document!=='undefined')initAlerts()
 if(typeof module!=='undefined')module.exports={grade,listEvents}
+function quoteDate(stamp){
+ const m=/^(\d{2})-([A-Za-z]{3})-(\d{4})/.exec(stamp)
+ if(!m)return ''
+ const month='jan feb mar apr may jun jul aug sep oct nov dec'.split(' ').indexOf(m[2].toLowerCase())+1
+ return month?m[3]+'-'+String(month).padStart(2,'0')+'-'+m[1]:''
+}
+function intradayLevels(r,base){
+ if(!base||!(r[1]>0)||!(r[12]>0)||Math.abs(r[12]-base[4])>0.011)return [null,null,null,null,null]
+ const [hi,lo,vol,closes]=base,values=closes.slice(-14).concat(r[1])
+ let gains=0,moves=0
+ for(let i=1;i<values.length;i++){
+  const delta=values[i]-values[i-1]
+  gains+=Math.max(delta,0);moves+=Math.abs(delta)
+ }
+ return [hi,lo,vol>0&&Number.isFinite(r[6])?+(r[6]/vol).toFixed(3):null,
+  values.length===15&&moves?+(100*gains/moves).toFixed(1):null,r[1]>hi?'Above':r[1]<lo?'Below':'Inside']
+}
+function trendLine(series){
+ const min=Math.min(...series),max=Math.max(...series)
+ const points=series.map((v,i)=>[2+i*86/(series.length-1),25-22*(v-min)/(max-min||1)].join(',')).join(' ')
+ return '<svg width="90" height="28" viewBox="0 0 90 28" aria-label="Recent daily closes" role="img"><polyline fill="none" stroke="'+(series.at(-1)>=series[0]?'#0ba985':'#da5272')+'" stroke-linejoin="round" stroke-width="2" points="'+points+'"/></svg>'
+}

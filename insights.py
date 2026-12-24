@@ -123,3 +123,19 @@ def rotation(name):
    memo[name]=rows
    memo[name+'time']=time.time()
   return memo[name]
+
+def day_baseline(date):
+    """Prior sessions only. Exclude symbols without the latest prior-day bar."""
+    day = dt.date.fromisoformat(date)
+    files = sorted((dt.datetime.strptime(f.stem[-8:], '%d%m%Y').date(), f)
+                   for f in cache.glob('sec_bhavdata_full_????????.csv'))
+    prior = [(d, f) for d, f in files if d < day][-15:]
+    if not prior or (day-prior[-1][0]).days > 7:
+        return {'date': None, 'rows': {}}
+    days = [session(f) for _, f in prior]
+    rows = {}
+    for symbol, bar in days[-1].items():
+        series = [d[symbol] for d in days if symbol in d]
+        volume = sum(r[4] for r in series)/15 if len(series)==15 else None
+        rows[symbol] = [bar[1], bar[2], volume, [r[3] for r in series],bar[3]]
+    return {'date': str(prior[-1][0]), 'rows': rows}

@@ -210,3 +210,7 @@ Open Saved minutes and choose 5, 15 or 30 minutes. The scanner uses locally reco
 ## Navigation and intraday scans
 
 Use Ctrl+K to find a tool, Enter to open the first match and Pin page to keep a shortcut in this browser. The Intraday scanner refreshes the local market snapshot every 30 seconds while visible. Gap fill means the session range reached the previous close. Gap and go requires an unfilled gap and a price beyond the open in the direction of the gap. Click a column to sort or export the filtered results. Check the feed timestamp on each row.
+
+## Intraday reference levels
+
+Scanners > Intraday compares each matching quote against the previous available NSE archive. Select a count to filter above the prior high, below the prior low or at least twice normal volume. The scanner checks the prior close and suppresses unmatched levels. RVOL uses 15 full prior archived sessions. RSI uses the last 14 simple changes including the quote. The trend line shows recent daily closes plus the quote. Historical prices are unadjusted. A cached quote is not a live trading signal.
