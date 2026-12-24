@@ -108,10 +108,12 @@ async function rotationLab(old){
  panel.innerHTML='<div id=rotationRows></div><div id=valuation></div>'
  const series={},rows=[],names=['Nifty 50','Nifty Bank','Nifty IT','Nifty Pharma','Nifty Auto','Nifty Metal','Nifty FMCG','Nifty Realty','Nifty Energy','Nifty Media','Nifty PSU Bank','Nifty Financial Services']
  function show(name){
+  const trail=sectorTrail(series[name],series['Nifty 50']||[])
   let data=series[name],pe=data.filter(r=>r[2]>0),months=new Map()
   for(let [date,close] of data)months.set(date.slice(0,7),close)
   const m=[...months],last=data.at(-1)[2]
   $('valuation').innerHTML='<h2>'+name+' · P/E history</h2>'+(pe.length>1?'<p>'+safeText(pe[0][0])+' — '+safeText(pe.at(-1)[0])+' · '+pe.length+' observations'+(last>0?' · '+Math.round(100*pe.filter(r=>r[2]<=last).length/pe.length)+'% at or below current P/E':'')+'</p><div style="max-width:760px">'+chart(pe.map(r=>+r[2]),true)+'</div>':'No P/E series')+'<h3>Monthly returns · latest month through last close</h3>'+dataTable(['Month','Close','Return %'],m.slice(1).map(([date,c],i)=>[date,money(c),money(100*(c/m[i][1]-1))]).reverse())
+  if(name!=='Nifty 50'&&trail.length)$('valuation').insertAdjacentHTML('afterbegin','<h3>'+safeText(name)+' vs Nifty 50</h3><p>Ratio returns on shared session dates. Positive 63D and 21D means leading, both negative means lagging. A change in sign on the shorter window indicates improving or weakening.</p>'+dataTable(['Date','Rotation','21D relative %','63D relative %'],trail))
  }
  panel.onclick=e=>{let row=e.target.closest('#rotationRows tbody tr');if(row)show(row.cells[0].textContent)}
  for(let name of names){
@@ -122,9 +124,9 @@ async function rotationLab(old){
    if(!panel.isConnected)return
    const [date,c,pe]=data.at(-1)
    series[name]=data
-   rows.push([name,date,...[5,21,63,126].map(n=>data.length>n?+(100*(c/data.at(-1-n)[1]-1)).toFixed(2):null),pe])
+   rows.push([name,date,...[5,21,63,126].map(n=>data.length>n?+(100*(c/data.at(-1-n)[1]-1)).toFixed(2):null),pe,name==='Nifty 50'?'Benchmark':sectorTrail(data,series['Nifty 50']||[])[0]?.[1]])
    rows.sort((a,b)=>(b[3]??-Infinity)-(a[3]??-Infinity))
-   $('rotationRows').innerHTML=dataTable(['Index','Close date','5D %','21D % ↓','63D %','126D %','P/E'],rows)
+   $('rotationRows').innerHTML=dataTable(['Index','Close date','5D %','21D % ↓','63D %','126D %','P/E','Rotation'],rows)
    if(rows.length===1)show(name)
   }catch{}
  }

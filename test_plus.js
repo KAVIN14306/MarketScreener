@@ -1,0 +1,26 @@
+const assert=require('node:assert/strict')
+const money=n=>n
+eval(require('fs').readFileSync('plus.js','utf8'))
+const r=[]
+r[10]=58;r[13]='Yes'
+assert(parseOrbitRule('stage 2 AND RSI above 50 and ROE >= 15').every(t=>t(r,['FY',15])))
+assert(!parseOrbitRule('debt below 1')[0](r,[]))
+assert.throws(()=>parseOrbitRule('ROE > 10',true))
+assert.throws(()=>parseOrbitRule('price > 1 || true'))
+const leg={lot:10,rows:[['09:30',0,0,0,50],['09:31',0,0,0,49],['09:32',0,0,0,55]]}
+assert.equal(pairedDay(leg,leg,'09:30','09:32',-1,2,0,0)[4],-102)
+assert.equal(pairedDay(leg,leg,'09:30','09:32',-1,2,0,15)[4],18)
+assert.equal(pairedDay(leg,leg,'09:30','09:32',1,2,20,0)[3],'Stop')
+assert.equal(pairedDay(leg,{...leg,rows:leg.rows.slice(1)},'09:30','09:32',1,0,0,0),undefined)
+assert.equal(pairedDay(leg,{...leg,rows:leg.rows.filter((_,i)=>i!==1)},'09:30','09:32',1,0,0,0),undefined)
+console.log('Scanner and paired minute tests passed')
+const daily=Array.from({length:300},(_,i)=>[i,0,0,0,i===222?1:i+1])
+const transitions=orbitStages(daily,new Map())
+assert.equal(transitions[0][1],'Entered')
+assert.equal(transitions[1][1],'Exited')
+assert.equal(transitions[1][4],22700)
+assert.equal(transitions[1].at(-1),null)
+const refs=daily.map((_,i)=>[i,100])
+assert.equal(sectorTrail(daily.map((_,i)=>[i,100+i]),refs)[0][1],'Leading')
+assert.equal(sectorTrail(daily.map((_,i)=>[i,400-i]),refs)[0][1],'Lagging')
+assert.deepEqual(sectorTrail(refs,refs.slice(0,63)),[])

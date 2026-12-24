@@ -1,13 +1,14 @@
 import re, time, datetime as dt, math, json, requests, threading
 from urllib.parse import quote
 from feeds import cache
+benchmarks={'NIFTY50':('^NSEI','99926000'),'BANKNIFTY':('^NSEBANK','99926009'),'INDIAVIX':('^INDIAVIX','99926017')}
 guard=threading.Lock()
 def prices(symbol):
  if not re.fullmatch('[A-Z0-9&-]{1,25}',symbol):raise ValueError()
  file=cache/('studio_'+symbol+'.json')
  with guard:
   if file.exists() and time.time()-file.stat().st_mtime<3600:return json.loads(file.read_bytes())
-  r=requests.get('https://query1.finance.yahoo.com/v8/finance/chart/'+quote(symbol,safe='')+'.NS',params={'range':'10y','interval':'1d'},headers={'User-Agent':'Mozilla/5.0'},timeout=20)
+  r=requests.get('https://query1.finance.yahoo.com/v8/finance/chart/'+quote(benchmarks.get(symbol,(symbol+'.NS',))[0],safe=''),params={'range':'10y','interval':'1d'},headers={'User-Agent':'Mozilla/5.0'},timeout=20)
   r.raise_for_status()
   data=r.json()['chart']['result'][0]
   q=data['indicators']['quote'][0]
@@ -97,7 +98,7 @@ def intraday(symbol,minutes):
  with intraday_lock:
   updated,rows=intraday_cache.get(symbol,(0,[]))
   if time.time()-updated>90:
-   token=next(x['token'] for x in master() if x['exch_seg']=='NSE' and x['symbol']==symbol+'-EQ')
+   token=benchmarks[symbol][1] if symbol in benchmarks else next(x['token'] for x in master() if x['exch_seg']=='NSE' and x['symbol']==symbol+'-EQ')
    raw=angel.call('get_candle_data',exchange='NSE',symboltoken=token,interval='FIVE_MINUTE',fromdate=str(now.date()-dt.timedelta(days=7))+' 09:15',todate=now.strftime('%Y-%m-%d %H:%M')).get('data')
    if raw:
     rows=sorted([[x[0][:16].replace('T',' '),*x[1:6]] for x in raw if '09:15'<=x[0][11:16]<'15:30'])

@@ -24,7 +24,7 @@ def validate(rows,r):
  if not rows or len(rows)>375:raise ValueError()
  return sorted(rows)
 
-def fetch(r,batch=None):
+def fetch(r,batch=None,offline=False):
  token=r['FinInstrmId'];day=r['TradDt']
  if not token.isdigit():raise ValueError()
  name='minute_'+day.replace('-','')+'_'+token+'.json'
@@ -32,10 +32,13 @@ def fetch(r,batch=None):
  identity=dict(symbol=r['TckrSymb'],expiry=r['XpryDt'],strike=float(r['StrkPric']),type=r['OptnTp'],lot=int(float(r['NewBrdLotQty'])))
  prior=[]
  if f.exists():
-  old=json.loads(f.read_bytes())
-  if all(old.get(k)==v for k,v in identity.items()):
-   prior=validate(old['rows'],r)
-   if len(prior)==375 or batch is None:return dict(identity,rows=prior)
+  try:
+   old=json.loads(f.read_bytes())
+   if all(old.get(k)==v for k,v in identity.items()):
+    prior=validate(old['rows'],r)
+    if len(prior)==375 or batch is None or offline:return dict(identity,rows=prior)
+  except (ValueError,KeyError,TypeError):pass
+ if offline:return dict(error='Missing')
  key=(token,identity['symbol'],identity['expiry'],identity['strike'],identity['type'])
  result=(batch or {}).get(key,{}).get(day)
  if result is None:
@@ -51,6 +54,11 @@ def fetch(r,batch=None):
    for x in result['data']:grouped.setdefault(x[0][:10],{'data':[]})['data'].append(x)
    if len(batch)>150:batch.pop(next(k for k in batch if isinstance(k,tuple)))
    batch[key]=grouped
+  if batch is not None:
+   # One broker call per weekly group, even for sparse or unavailable sessions.
+   for i in range((dt.date.fromisoformat(until)-dt.date.fromisoformat(since)).days+1):
+    date=str(dt.date.fromisoformat(since)+dt.timedelta(days=i))
+    batch.setdefault(key,{}).setdefault(date,{'data':[],'error':result.get('error')})
  if any(x in str(result.get('error','')).lower() for x in ('429','rate limit','too many')):raise BlockingIOError()
  if prior and (result.get('error') or not result.get('data')):return dict(identity,rows=prior)
  if result.get('error'):return dict(error='Broker request failed. No data saved.')
@@ -72,32 +80,48 @@ def retrieve(s,e,k,t,date):
  return fetch(next(x for x in contracts(day) if x['TckrSymb']==s and x['XpryDt']==e and x['OptnTp']==t and float(x['StrkPric'])==float(k)))
 
 def write_report():
- with guard:save('minute_job.json',job)
+ for delay in (.1,.2,.4,.8,1.6):
+  try:
+   with guard:save('minute_job.json',job)
+   job.pop('reportWarning',None)
+   return
+  except PermissionError:time.sleep(delay)
+ job['reportWarning']='File busy. Progress retained in memory.'
 
 def collect(s,e,start,end,low,high,kind):
- batch={'start':str(start),'end':str(end)}
  try:
-  for i in range((end-start).days+1):
+  for delta in range(0,(end-start).days+1,7):
    if cancel.is_set():break
-   day=end-dt.timedelta(days=i)
-   job['day']=str(day)
-   try:rows=[r for r in contracts(day) if r['TckrSymb']==s and r['XpryDt']==e and low<=float(r['StrkPric'])<=high and kind in ('Both',r['OptnTp'])]
-   except Exception:
-    job['unavailable'].append(str(day));write_report();continue
-   for r in rows:
+   last=end-dt.timedelta(days=delta)
+   first=max(start,last-dt.timedelta(days=6))
+   groups={}
+   for i in range((last-first).days+1):
+    day=last-dt.timedelta(days=i)
     if cancel.is_set():break
-    label=[str(day),r['StrkPric'],r['OptnTp']]
+    job['day']=str(day)
     try:
-     data=fetch(r,batch)
-     count=len(data.get('rows',[]))
-     label.extend([count,data.get('error','Recorded')])
-    except InterruptedError:break
-    except BlockingIOError:
-     job['status']='Rate limited';return
-    except Exception:label.extend([0,'Unverified or unavailable'])
-    job['results'].append(label)
+     for r in contracts(day):
+      if r['TckrSymb']==s and r['XpryDt']==e and low<=float(r['StrkPric'])<=high and kind in ('Both',r['OptnTp']):
+       groups.setdefault((r['FinInstrmId'],r['StrkPric'],r['OptnTp']),[]).append(r)
+    except Exception:job['unavailable'].append(str(day))
+   job['expected']=job.get('expected',0)+sum(map(len,groups.values()))
+   done={tuple(row[:3]) for row in job['results']}
+   for group in sorted(groups.values(),key=lambda g:-sum(float(r['TtlTradgVol']) for r in g)):
+    if cancel.is_set():break
+    batch={'start':str(first),'end':str(last)}
+    for r in group:
+     label=[r['TradDt'],r['StrkPric'],r['OptnTp']]
+     if tuple(label) in done:continue
+     try:
+      data=fetch(r,batch)
+      count=len(data.get('rows',[]))
+      label.extend([count,data.get('error','Recorded')])
+     except InterruptedError:break
+     except BlockingIOError:
+      job['status']='Rate limited';return
+     except Exception:label.extend([0,'Unverified or unavailable'])
+     job['results'].append(label)
     write_report()
-
   job['status']='Stopped' if cancel.is_set() else 'Finished'
  finally:
   if job['status']=='Running':job['status']='Interrupted'
@@ -110,8 +134,14 @@ def start(d):
  if not re.fullmatch('[A-Z0-9&-]{1,25}',s) or not dt.date(2024,7,8)<=a<=b<=e<today() or not 0<=lo<=hi or d['kind'] not in ('Both','CE','PE'):raise ValueError()
  with guard:
   if job.get('status')=='Running':raise ValueError()
+  previous=[]
+  d=dict(d)
+  if d.pop('resume',False):
+   old=json.loads((cache/'minute_job.json').read_bytes())
+   if old['selection']!=d:raise ValueError()
+   previous=old['results']
   cancel.clear()
-  job.clear();job.update(status='Running',symbol=s,expiry=expiry,results=[],unavailable=[])
+  job.clear();job.update(selection=dict(d),status='Running',symbol=s,expiry=expiry,results=previous,unavailable=[])
   threading.Thread(target=collect,args=(s,expiry,a,b,lo,hi,d['kind']),daemon=True).start()
 
 def status():

@@ -1,5 +1,5 @@
 async function chartStudio(){
- $('body').innerHTML=`<section class=hero><div class=row><input id=csSymbol aria-label="NSE symbol" value="RELIANCE" style="width:145px"><button id=csLoad>Load chart</button><select aria-label="Timeframe" id=csFrame><option value=0>Daily</option><option value=5>5 min</option><option value=15>15 min</option><option value=30>30 min</option><option value=60>1 hour</option></select><select id=csSpan><option>60</option><option selected>120</option><option>250</option><option>500</option></select> bars <button id=csBack>← Earlier</button><button id=csNext>Later →</button><button id=csNow>Latest</button><b class=push id=csInfo></b></div><p id=csStatus></p></section>
+ $('body').innerHTML=`<section class=hero><div class=row><select id=csIndex aria-label="Index shortcut"><option value="">Index chart</option><option>NIFTY50</option><option>BANKNIFTY</option><option>INDIAVIX</option></select><input id=csSymbol aria-label="NSE symbol" value="RELIANCE" style="width:145px"><button id=csLoad>Load chart</button><select aria-label="Timeframe" id=csFrame><option value=0>Daily</option><option value=5>5 min</option><option value=15>15 min</option><option value=30>30 min</option><option value=60>1 hour</option></select><select id=csSpan><option>60</option><option selected>120</option><option>250</option><option>500</option></select> bars <button id=csBack>← Earlier</button><button id=csNext>Later →</button><button id=csNow>Latest</button><b class=push id=csInfo></b></div><p id=csStatus></p></section>
  <section><div class=row><input id=csSearch placeholder="Find indicator or pattern"><select id=csMenu style="max-width:265px"></select><label>Period <input id=csPeriod type=number min=2 max=250 style="width:75px"></label><button id=csAdd>Add study</button><small id=csCount></small></div><p id=csChips></p>
  <div class=row id=csBar></div><p id=csQuote></p><div id=csPlot style="position:relative;background:#101d32;border-radius:12px;overflow:hidden;color:#edf6ff;touch-action:none;cursor:crosshair"></div><p id=csHint>Drag on the price chart to draw. Drawings are saved by symbol in this browser.</p></section><section id=csSeason></section>`
  const host=$('csPlot'),colors=['#37debf','#ffbb55','#97baff','#e997fc','#f98299']
@@ -70,6 +70,7 @@ async function chartStudio(){
   if(!k||names.includes(n)||names.length>=5||(!p.disabled&&(!p.value||!p.checkValidity())))return $('csHint').textContent='Choose a different study, use period 2–250 or remove a study first.'
   load(symbol,[...names,n])
  }
+ $('csIndex').onchange=()=>{if($('csIndex').value){$('csSymbol').value=$('csIndex').value;$('csLoad').click()}}
  $('csLoad').onclick=()=>load($('csSymbol').value.trim().toUpperCase(),names)
  $('csSymbol').onkeydown=e=>{if(e.key==='Enter')$('csLoad').click()}
  $('csSpan').onchange=()=>render()

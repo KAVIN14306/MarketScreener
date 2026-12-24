@@ -111,3 +111,13 @@ References include [Angel One margin API](https://smartapi.angelone.in/docs/Resp
 Minute replay → Expired minute archive takes one underlying and expiry plus a start and end date. Leave both strike bounds empty for all traded strikes. Both includes calls and puts. The server runs one batch at a time, pausing between requests. Stop requests take effect between calls. Run the same selection to reuse complete sessions and retry gaps. The latest job replaces the previous report. Cached bars remain in the local cache directory. Reports include unreadable archive days such as weekends. Coverage CSV exports the visible filter. The 375-minute threshold is a regular-session benchmark. Illiquid contracts, short sessions and missing provider data can all produce fewer bars. No missing prices are synthesized.
 
 The licensed CSV library accepts plain UTF-8 files up to 25 MB each. Columns are symbol,expiry,strike,type,lot,timestamp,open,high,low,close,volume. Use ISO expiry dates and ascending IST timestamps per contract and session. Local imports are stored in browser IndexedDB and kept separate from broker data. Only import market data you have permission to use. Select a row to replay. The library does not verify the contract against the exchange.
+
+### Archive lab and daily research
+
+Archive lab compares the broker cache with positive-volume CE and PE entries in locally available NSE derivatives reports. Each row identifies one day and contract. Missing daily reports are listed separately. Recheck after a download. The CSV includes both absent and short records. A weekly request groups sessions for one token. Existing validated bars take precedence on merge. Browser-only licensed imports stay separate.
+
+Select a call and put to test one lot of each at minute closes. The test requires matching lots and every minute from entry through exit. Stops and targets use combined cash P&L after the chosen round-trip cost. Skipped days are excluded. This paper calculation assumes fills at the displayed closes.
+
+Market history includes daily NIFTY regimes, India VIX, NSE participant contracts and Stage 2 transitions. Market lab shows rotation from 21 and 63 session index ratios. Rule scanner accepts conditions such as "RS above 70 and RSI >= 55" or "ROE >= 15 and debt below 1". Historical scans exclude current annual metrics. The saved expression stays in this browser.
+
+Run python -m unittest test_plus and node test_plus.js for the archive and research tests.

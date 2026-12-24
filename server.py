@@ -85,7 +85,13 @@ class Handler(BaseHTTPRequestHandler):
   q=parse_qs(u.query);s=q.get('s',[''])[0]
   mime='application/json'
   try:
-   if name=='/backfill':data=minute_archive.status()
+   if name in ('/coverage','/participants','/regimes'):
+    import lab_plus
+    if name=='/coverage':result=lab_plus.coverage(s,q['expiry'][0],q['start'][0],q['end'][0])
+    elif name=='/participants':result=lab_plus.flows(s)
+    else:result=lab_plus.regimes(int(time.time()/3600))
+    data=json.dumps(result,allow_nan=False).encode()
+   elif name=='/backfill':data=minute_archive.status()
    elif name=='/contracts':data=json.dumps(derivatives.search(q['exchange'][0],q['kind'][0],s)).encode()
    elif name=='/contract-quote':data=json.dumps(derivatives.quote(derivatives.catalog(derivatives.today())[s])).encode()
    elif name=='/paper-derivatives':data=derivatives.snapshot()
@@ -118,7 +124,7 @@ class Handler(BaseHTTPRequestHandler):
    elif name=='/quotes':
     d=json.loads(path.read_bytes())
     data=json.dumps({a[0]:[a[1],a[10]] for a in d['rows'] if a[11]=='Angel One'}).encode()
-   elif name in ('/','/studio.js','/portfolio.js','/radar.js','/derivatives.js','/clearing.js','/pulse.js','/strategy.js','/bots.js','/insights.js','/research.js','/index.html','/app.js','/pro.js','/quotes.js'):
+   elif name in ('/','/studio.js','/portfolio.js','/radar.js','/derivatives.js','/clearing.js','/plus.js','/pulse.js','/strategy.js','/bots.js','/insights.js','/research.js','/index.html','/app.js','/pro.js','/quotes.js'):
     f=root/('index.html' if name=='/' else name[1:])
     data=f.read_bytes();mime='text/html' if f.suffix=='.html' else 'text/javascript'
    else:return self.send_error(404)
