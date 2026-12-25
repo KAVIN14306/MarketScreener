@@ -10,8 +10,13 @@ def recover(day):
     complete=f.exists()
     if not complete:f=f.with_suffix('.part')
     if not f.exists():return [],0,None,0
-    doc=zlib.decompressobj(31)
-    raw=doc.decompress(f.read_bytes())
+    data=f.read_bytes()
+    parts=[]
+    while data:
+        doc=zlib.decompressobj(31)
+        parts.append(doc.decompress(data))
+        data=doc.unused_data
+    raw=b''.join(parts)
     if not raw:return [],0,None,0
     if complete and not doc.eof:raise ValueError('Incomplete gzip')
     mapping=duckdb.execute("""select instrument_token,exchange_token,strike,instrument_type,lot_size
