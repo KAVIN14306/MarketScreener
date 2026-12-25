@@ -99,3 +99,9 @@ assert.equal(turn[3],'Sales')
 assert.equal(ctx.financialReview(['PE'],[null])[3],'PE')
 assert.equal(ctx.financialReview(['Profit'],[null,null,-5,-7])[0],'Loss widened')
 console.log('Financial review passed')
+const fiscal=[null,null,null,-1e7,null,null,null,null,2,3e7,5e7]
+assert.deepEqual([...ctx.fyContext(20,fiscal)],[-1,'Yahoo Finance',5,2,10])
+fiscal[3]=null;fiscal[8]=-1
+assert.deepEqual([...ctx.fyContext(20,fiscal)],[3,'TradingView',5,-1,null])
+assert.equal(ctx.fyContext(20,null)[4],null)
+console.log('Annual context tests passed')

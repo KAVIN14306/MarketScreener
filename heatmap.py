@@ -45,17 +45,21 @@ def snapshot():
                 return data
             return dict(caps={}, note='Market caps unavailable. Choose equal area.')
 def financial_basis(raw):
-    from annual import filename
+    from annual import filename,results,lock as annual_lock
+    with annual_lock:
+        records=results.copy()
+    raw={**{s:[None]*7 for s,a in records.items() if a},**raw}
     basis={}
     for s,values in raw.items():
-        _,eps,equity,income,debt,revenue=values
+        _,eps,equity,income,debt,revenue=values[:6]
         try:
-            annual=json.loads(filename(s).read_bytes()) or {}
+            annual=(records[s] if s in records else json.loads(filename(s).read_bytes())) or {}
         except (OSError,ValueError):
             annual={}
         prior=annual.get('previous',{})
         current=annual.get('current',{})
         basis[s]=[eps,equity,prior.get('NetIncome'),current.get('NetIncome'),prior.get('OperatingRevenue'),annual.get('date'),current.get('StockholdersEquity'),prior.get('StockholdersEquity')]
+        basis[s].extend([values[6] if len(values)>6 else None,income,current.get('OperatingRevenue')])
     return basis
 
 def financial_snapshot():
@@ -63,21 +67,22 @@ def financial_snapshot():
     with lock:
         path=cache/'financial_reference.json'
         if path.exists() and time.time()-path.stat().st_mtime<86400:
-            return json.loads(path.read_bytes())
+            cached=json.loads(path.read_bytes())
+            if cached.get('version')==2:return cached
         columns=['name','type','currency','price_earnings_ttm','return_on_equity_fy','debt_to_equity_fy','total_revenue_yoy_growth_fy','net_income_yoy_growth_fy']
-        columns+=['close','earnings_per_share_diluted_ttm','total_equity_fy','net_income_fy','total_debt_fy','total_revenue_fy']
+        columns+=['close','earnings_per_share_diluted_ttm','total_equity_fy','net_income_fy','total_debt_fy','total_revenue_fy','earnings_per_share_diluted_fy']
         try:
             r=requests.post('https://scanner.tradingview.com/india/scan',json={'filter':[{'left':'exchange','operation':'equal','right':'NSE'}],'columns':columns,'range':[0,10000]},timeout=25)
             r.raise_for_status()
             rows={};raw={}
             for item in r.json()['data']:
                 s,kind,ccy,*values=item['d']
-                if item['s']!='NSE:'+s or ccy!='INR' or kind not in ('stock','fund') or len(values)!=11:continue
+                if item['s']!='NSE:'+s or ccy!='INR' or kind not in ('stock','fund') or len(values)!=12:continue
                 values=[v if type(v) in (float,int) and math.isfinite(v) else None for v in values]
                 rows[s]=[kind]+values[:5]
                 if kind=='stock':raw[s]=values[5:]
             if len(rows)<1000:raise ValueError()
-            data=dict(rows=rows,basis=financial_basis(raw),retrieved=dt.datetime.now(zone).isoformat(timespec='minutes'))
+            data=dict(version=2,rows=rows,basis=financial_basis(raw),retrieved=dt.datetime.now(zone).isoformat(timespec='minutes'))
             save(path.name,data)
             return data
         except (requests.RequestException,KeyError,TypeError,ValueError):

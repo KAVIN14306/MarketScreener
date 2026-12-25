@@ -247,7 +247,7 @@ async function radarPage(i){
     const s=r[0],ref=reference?.rows?.[s]
     const {f,pe,used,missing}=fillFinancials(a.rows[s]||[],peData?.map[s]?.[1],$('pnRef').checked?ref:null)
     const basis=$('pnRef').checked?reference?.basis?.[s]:null
-    return [s,r[1],r[2],r[23],pe,f[1],f[3],f[4],f[5],r[13],r[9],f[0],pennyQuality(pe,f),used.join(' '),missing.join(' '),...financialReview(missing,basis)]
+    return [s,r[1],r[2],r[23],pe,f[1],f[3],f[4],f[5],r[13],r[9],f[0],pennyQuality(pe,f),used.join(' '),missing.join(' '),...financialReview(missing,basis),...fyContext(r[1],basis)]
    }).sort((a,b)=>b[3]-a[3])
    const good=list.filter(r=>r[12]==='Pass'),review=$('pnReview')
    const selected=(strict?good:list).filter(r=>!review.selectedIndex||(review.selectedIndex===1?r[12]==='Incomplete':review.selectedIndex===5?!!r[18]:r[15]===review.value))
@@ -256,6 +256,10 @@ async function radarPage(i){
    $('pnSource').textContent=(eligible.length-stocks.length)+' funds excluded · '+list.filter(r=>r[13]).length+' supplemented · TradingView '+(reference?.stale?'stale ':'')+(reference?.retrieved||'unavailable')+'. TTM P/E and latest FY ratios may differ in period or definition from primary data.'
    const labels=['Stock','Close','Day %','Avg shares','P/E','ROE %','Debt/equity','Sales %','Profit %','Stage 2','RS','Primary FY','Fundamentals','TradingView fields','Missing']
    labels.push('Annual outcome','Profit change ₹ cr','Ratio limits','Unresolved','Basis FY')
+   labels.push('FY income ₹ cr','FY income source','FY sales ₹ cr','TV FY EPS','Close / FY EPS')
+   if(review.selectedIndex===5){
+    $('pnReviewNote').textContent='Annual context only. TradingView FY EPS can cover a different period from the primary filing. Annual ratios do not replace trailing P/E.'
+   }
    $('pnExport').disabled=!selected.length||pePending
    $('pnExport').onclick=()=>wideCSV('orbit-penny-'+d.date,labels,selected)
    const page=selected.slice(offset,offset+100)
@@ -263,6 +267,12 @@ async function radarPage(i){
    $('rdRows').querySelectorAll('tbody tr').forEach((tr,i)=>{
     tr.cells[12].style.cssText='color:white;background:'+({Pass:'#087564',Incomplete:'#815320',Fail:'#744058'})[page[i][12]]
     if(page[i][15])tr.cells[0].append(document.createElement('br'),document.createTextNode(page[i][15]))
+    if(review.selectedIndex===5&&Number.isFinite(page[i][20])){
+     const badge=document.createElement('div')
+     badge.style.color=page[i][20]<0?'#ee7184':'#12b492'
+     badge.textContent='FY '+money(page[i][20])+' cr'
+     tr.cells[0].append(badge)
+    }
    })
    $('rdCount').textContent=selected.length+' matches · page '+(offset/100+1)
    $('rdPrev').disabled=!offset;$('rdNext').disabled=offset+100>=selected.length
@@ -386,6 +396,10 @@ async function radarPage(i){
  box.oninput=()=>{offset=0;draw()}
  $('rdPrev').onclick=()=>{offset-=100;draw()};$('rdNext').onclick=()=>{offset+=100;draw()};draw()
  }catch{if(box.isConnected)head.textContent='Daily data unavailable. Reopen this page to retry.'}
+}
+function fyContext(price,basis){
+ const income=basis?.[3]??basis?.[9],eps=basis?.[8],sales=basis?.[10]
+ return [Number.isFinite(income)?income/1e7:null,income==null?null:basis[3]!=null?'Yahoo Finance':'TradingView',Number.isFinite(sales)?sales/1e7:null,eps??null,eps>0&&price>0?price/eps:null]
 }
 function financialReview(missing,basis){
  const [eps,tvEquity,prior,current,sales,fy,book,oldBook]=basis||[]
