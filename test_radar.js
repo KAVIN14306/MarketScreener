@@ -86,3 +86,9 @@ assert.equal(ctx.pennyQuality(12,[]),'Incomplete')
 fy[3]=1
 assert.equal(ctx.pennyQuality(12,fy),'Fail')
 console.log('Penny screen boundaries passed')
+const primary=['2026',9,null,0,null,null]
+const merged=ctx.fillFinancials(primary,null,['stock',14,8,2,5,6])
+assert.deepEqual([...merged.f],['2026',9,null,0,5,6])
+assert.equal(primary[4],null)
+assert.equal(merged.pe,14)
+assert.equal(ctx.fillFinancials([],null,['fund',2,3,4,5,6]).missing.length,5)

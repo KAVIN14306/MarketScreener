@@ -133,6 +133,9 @@ class Handler(BaseHTTPRequestHandler):
     data=json.dumps(day_baseline(q['date'][0]),allow_nan=False).encode()
    elif name=='/opening-range':data=json.dumps(minute_store.opening_range(q.get('date',[''])[0],int(q.get('width',['15'])[0]))).encode()
    elif name=='/saved-minutes':data=json.dumps(minute_store.history(s,q.get('date',[''])[0])).encode()
+   elif name=='/financial-reference':
+    import heatmap
+    data=json.dumps(heatmap.financial_snapshot()).encode()
    elif name=='/market-caps':
     import heatmap
     data=json.dumps(heatmap.snapshot()).encode()
