@@ -16,3 +16,13 @@ ref[16]=0
 assert.throws(()=>scope.verifiedSupplement(item,ref,broker))
 assert.equal(scope.sessionSummary([ref])[0][6],1)
 console.log('Supplement matching and bounds passed')
+const short=['2026-12-21',25000,'PE',45],limited=['2026-12-22',25000,'CE',2]
+short[16]=5; limited[16]=0
+const sample=[short,limited,['2026-12-21',24800,'CE',375]]
+assert.equal(scope.archiveSelection(sample,'','250','Both',6)[0],short)
+assert.equal(scope.archiveSelection(sample,'','','CE',7)[0],limited)
+assert.equal(scope.archiveSelection(sample,'2026-12-22','','PE',0).length,0)
+scope.safeText=String
+const grid=scope.archiveGrid(sample)
+assert.match(grid,/data-index="2" aria-label="24800 CE 2026-12-21 375 minutes"/)
+assert.match(grid,/data-index="0" aria-label="25000 PE 2026-12-21 45 minutes"/)

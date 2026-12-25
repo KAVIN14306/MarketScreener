@@ -51,9 +51,25 @@ function archiveLab(){
     a.href=URL.createObjectURL(new Blob([[head,...(all?rows:gaps)].map(r=>r.join(',')).join('\n')],{type:'text/csv'}))
     a.download=s+'-'+expiry+(all?'-daily.csv':'-review.csv');a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
    }
+   const filter=$('afilter')
+   filter.add(new Option('Partial · below execution limit'))
+   filter.add(new Option('Partial · at execution limit'))
+   const map=document.createElement('section')
+   $('alist').before(map)
+   map.innerHTML='<div class=row><h3>Strike coverage</h3><input placeholder="Find strike" aria-label="Find strike" inputmode="decimal" style="width:115px"><select aria-label="Option side"><option>Both</option><option>CE</option><option>PE</option></select><button>Export selection</button></div><p role=status></p><div style="max-height:310px;overflow:auto"></div><p>Recorded minutes per session · Teal = 375, amber = short, red = absent. Select a cell to open the chosen replay or OI view. Dashes are outside the selection.</p>'
+   const search=map.querySelector('input'),side=map.querySelector('select')
    $('afilter').onchange=()=>{
     const selected=$('coverageCards')?.dataset.day
-    const shown=rows.filter(r=>(!selected||r[0]===selected)&&[true,!r[3],r[3]>0&&r[3]<375,r[3]===375,r[14]!=null&&r[14]<375,r[7]!=null&&r[6]!==r[7]][$('afilter').selectedIndex])
+    const shown=archiveSelection(rows,selected,search.value.trim(),side.value,filter.selectedIndex)
+    map.querySelector('button').onclick=()=>wideCSV('orbit-selected-sessions',head,shown)
+    map.querySelector('button').disabled=!shown.length
+    map.querySelector('p').textContent=shown.length+' contract sessions · '+shown.filter(r=>r[3]>0&&r[3]<375).length+' short · '+shown.filter(r=>r[3]===0).length+' absent'
+    const grid=map.querySelector('div:last-of-type')
+    grid.innerHTML=archiveGrid(shown)
+    grid.onclick=e=>{
+     const cell=e.target.closest('button[data-index]')
+     if(cell)$('alist').querySelectorAll('tbody tr')[+cell.dataset.index]?.click()
+    }
     $('alist').innerHTML=dataTable(head,shown)
     $('alist').querySelectorAll('tbody tr').forEach((tr,i)=>{
      const [date,strike,kind,n]=shown[i]
@@ -74,6 +90,7 @@ function archiveLab(){
      }
     })
    }
+   search.oninput=side.onchange=filter.onchange
    $('afilter').onchange()
    let imported=new Map()
    multiPanel(panel,s,expiry,rows,()=>imported)
@@ -588,6 +605,25 @@ function multiPanel(panel,s,expiry,rows,imported){
  }
 }
 
+function archiveSelection(rows,day,strike,side,mode){
+ return rows.filter(r=>{
+  if((day&&r[0]!==day)||!String(r[1]).includes(strike)||(side!=='Both'&&side!==r[2]))return false
+  const short=r[3]>0&&r[3]<375
+  return [true,!r[3],short,r[3]===375,r[14]!=null&&r[14]<375,r[7]!=null&&r[6]!==r[7],short&&r[16]>0,short&&r[16]===0][mode]
+ })
+}
+function archiveGrid(rows){
+ if(!rows.length)return '<p>No matching contracts. Clear the strike or change the filter.</p>'
+ const days=[...new Set(rows.map(r=>r[0]))].sort(),groups=new Map()
+ rows.forEach(([day,strike,kind,n],i)=>{
+  const key=strike+' '+kind
+  if(!groups.has(key))groups.set(key,new Map())
+  const color=n===375?'#104d47':n?'#634419':'#732d42'
+  groups.get(key).set(day,'<button data-index="'+i+'" aria-label="'+safeText(key+' '+day+' '+n+' minutes')+'" style="min-width:64px;width:100%;background:'+color+';color:white;border:0;border-radius:5px;padding:6px">'+Number(n)+'</button>')
+ })
+ const headings=days.map(d=>'<th style="position:sticky;top:0;background:#142436;color:white">'+safeText(d)+'</th>').join('')
+ return '<table><thead><tr><th>Strike</th>'+headings+'</tr></thead><tbody>'+[...groups].sort(([a],[b])=>parseFloat(a)-parseFloat(b)||a.localeCompare(b)).map(([key,cells])=>'<tr><th scope=row style="position:sticky;left:0;background:#142436;color:white">'+safeText(key)+'</th>'+days.map(d=>'<td>'+(cells.get(d)||'—')+'</td>').join('')+'</tr>').join('')+'</tbody></table>'
+}
 function sessionSummary(rows){
  const groups=new Map()
  for(const r of rows){
