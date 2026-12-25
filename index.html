@@ -82,6 +82,25 @@ header>select option{background:#19304c;color:white}
 #limitTabs button[aria-pressed=true]{border-color:#14cfa8;background:#104656}
 #limitTabs strong{display:block;color:#82f5da;margin-top:8px}
 #limitRows .scroll{max-height:380px}
+ .peerChart{margin:16px 0 24px}
+.peerChart h2{margin:0 auto 0 0}
+.peerChoices,.peerLegend{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:14px 0;font-size:13px}
+.peerChoices button{padding:6px 10px;border-radius:20px}
+.peerGraph{overflow:auto;background:linear-gradient(130deg,#0c1d35,#113848);border-radius:16px 16px 0 0}
+.peerGraph svg{display:block;width:100%;min-width:580px;cursor:crosshair}
+.peerGraph:not(:empty)+.peerLegend{background:#102841;margin-top:0;padding:14px;color:#ecf5fd;border-radius:0 0 16px 16px}
+.peerLegend span{border-left:3px solid;padding:4px 9px;font-variant-numeric:tabular-nums}
+.peerSummary{margin:16px 0}
+ .downloadDesk{padding:14px 0}
+.oiJob,.tickDays>div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;border:1px solid #7395b455;border-radius:12px;padding:14px}
+.downloadDesk progress{width:100%;accent-color:#14af93;height:11px}
+.tickDays{display:grid;grid-template-columns:repeat(auto-fit,minmax(124px,1fr));gap:9px}
+.downloadDesk details{margin-top:12px}
+#tickApply:disabled{opacity:.55;cursor:default}
+ .oiGraph,.oiPoint{background:#10243b;color:#dce7ff;padding:10px}
+.oiGraph{border-radius:14px 14px 0 0;overflow:auto}.oiGraph svg{width:100%;min-width:640px;cursor:crosshair}
+.oiPoint{border-radius:0 0 14px 14px;display:flex;flex-wrap:wrap;align-items:center;gap:20px;padding:12px 20px}
+.oiPoint strong{font-size:16px;letter-spacing:0}
 </style>
 <header><strong><i>◉</i> Orbit</strong><div class=toolBox><input id=toolFinder type=search placeholder="Find a tool   Ctrl K" aria-label="Find a tool" autocomplete=off><div id=toolHits hidden></div></div><button id=palette>Dark mode</button><nav id=nav></nav><input class=push id=q type=search placeholder="Search stocks  /" aria-label="Search stocks"></header>
 <main><div id=alarm role=status class=up></div><div class=row><h1 id=title>Market pulse</h1><span class=push id=stamp>Loading daily history…</span></div><div id=cards class=grid></div><div id=body></div><footer id=foot></footer></main><dialog id=detail></dialog>

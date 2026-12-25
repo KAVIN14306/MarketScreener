@@ -71,7 +71,8 @@ function strikePage(){
    api('/oi5-series?'+new URLSearchParams({date,s:symbol(),expiry:exp.value,strike:k})).then(x=>{
     const call=new Map(x.CE||[]),put=new Map(x.PE||[])
     const history=[...new Set([...call.keys(),...put.keys()])].sort().map(t=>[t,call.get(t),put.get(t)])
-    box.innerHTML=history.length?'<h3>Angel One · 5-minute OI</h3>'+dataTable(['IST','CE OI','PE OI'],history):'<p>No five-minute series saved for this strike.</p>'
+    if(history.length)plotStrike(box,history,active+'-'+k)
+    else box.textContent='No five-minute series saved for this strike.'
    }).catch(()=>box.textContent='Historical sample lookup unavailable.')
    return
   }
@@ -221,4 +222,48 @@ async function valuationPage(){
   $('vaWindow').onchange=$('vaField').onchange=end.onchange=draw
   draw()
  }catch{panel.textContent='Valuation archive unavailable.'}
+}
+
+function oiGrid(history){
+ const map=new Map(history.map(r=>[r[0],r]))
+ return Array.from({length:75},(_,i)=>{
+  const m=555+5*i,t=String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')
+  const [,call,put]=map.get(t)||[]
+  return [t,call??null,put??null,call>0&&put!=null?+(put/call).toFixed(3):null]
+ })
+}
+function plotStrike(box,history,label){
+ const rows=oiGrid(history),head=['IST','CE OI','PE OI','PCR']
+ box.innerHTML='<div class=row><h3>Angel One · 5-minute observations</h3><select aria-label="Series"><option>Open interest</option><option>Change since prior interval</option><option>Put / call ratio</option></select><button class=push>Export timeline</button></div><div class=oiGraph></div><div class=oiPoint></div><p>Only consecutive observations are connected. Grey intervals have no displayed value. Hover or drag to inspect a time.</p><details><summary>All 75 intervals</summary>'+dataTable(head,rows.map(r=>r.map(v=>v??'—')))+'</details>'
+ box.querySelector('button').onclick=()=>wideCSV(label+'-oi',head,rows)
+ const graph=box.querySelector('.oiGraph'),caption=box.querySelector('.oiPoint'),select=box.querySelector('select')
+ function draw(){
+  const mode=select.selectedIndex
+  const series=rows.map((r,i)=>mode===2?[r[3]]:r.slice(1,3).map((v,j)=>mode===0?v:v!=null&&rows[i-1]?.[j+1]!=null?v-rows[i-1][j+1]:null))
+  const values=series.flat().filter(Number.isFinite)
+  if(!values.length){graph.textContent='No matching observations for this view.';caption.textContent='';return}
+  const low=Math.min(0,...values),high=Math.max(0,...values),x=i=>97+10*i,y=v=>20+178*(high-v)/(high-low||1)
+  const colors=mode===2?['#f9cd70']:['#ff8ca4','#41e2bd']
+  let content='<path stroke="#628098" d="M97 '+y(0)+' H837"/>'
+  for(const v of new Set([low,high,0]))content+='<text x="90" y="'+(y(v)+4)+'" text-anchor="end">'+num(v)+'</text>'
+  series.forEach((point,i)=>{
+   if(point.every(v=>v==null))content+='<rect x="'+(x(i)-5)+'" y="20" width="10" height="178" fill="#455269"/>'
+   if([0,15,30,45,60,74].includes(i))content+='<text x="'+x(i)+'" y="224" text-anchor="middle">'+rows[i][0]+'</text>'
+   point.forEach((v,j)=>{
+    if(v==null)return
+    const prev=series[i-1]?.[j]
+    if(prev!=null)content+='<path stroke="'+colors[j]+'" stroke-width="2" d="M'+x(i-1)+' '+y(prev)+' L'+x(i)+' '+y(v)+'"/>'
+    content+='<circle cx="'+x(i)+'" cy="'+y(v)+'" r="2.6" fill="'+colors[j]+'"/>'
+   })
+  })
+  graph.innerHTML='<svg viewBox="0 0 880 240" role="img" aria-label="Option series across the full trading day"><g fill="#e2ebf9" font-size="13">'+content+'</g><line y1="12" y2="200" stroke="#fff" stroke-dasharray="3 4"/></svg>'
+  const svg=graph.querySelector('svg'),line=graph.querySelector('line')
+  function show(i){
+   line.setAttribute('x1',x(i));line.setAttribute('x2',x(i))
+   caption.innerHTML='<strong>'+rows[i][0]+' IST</strong>'+series[i].map((v,j)=>'<span style="color:'+colors[j]+'">'+(mode===2?'PCR':j?'PE':'CE')+' '+(v==null?'—':mode===2?v.toFixed(3):num(v))+'</span>').join('')
+  }
+  svg.onpointermove=e=>{const rect=svg.getBoundingClientRect();show(Math.min(74,Math.max(0,Math.round(((e.clientX-rect.left)*880/rect.width-97)/10))))}
+  show(series.findLastIndex(p=>p.some(Number.isFinite)))
+ }
+ select.onchange=draw;draw()
 }

@@ -114,7 +114,7 @@ def progress():
  f=max(cache.glob('oi5status_????????.json'),default=None)
  if not f:return {}
  d=json.loads(f.read_bytes())
- if (cache/'oi_reconciliation.csv').exists():
+ if (cache/'oi_reconciliation.csv').exists() or (cache/('oi5plan_'+d['day']+'.json')).exists():
   rows=coverage(d['day'])
   d['coverage']=rows
   d['symbols']=[x[0] for x in rows if x[3]]
@@ -129,8 +129,11 @@ def stop(day):
  return dict(status='Stop requested')
 def coverage(day):
  mapped=tokens(day)
- with (cache/'oi_reconciliation.csv').open() as f:
-  targets={r['Symbol']:r['Expiry'] for r in csv.DictReader(f) if r['Report date']==day and r['Intraday status']=='No sample'}
+ manifest=cache/('oi5plan_'+day+'.json')
+ if manifest.exists():targets=json.loads(manifest.read_bytes())['targets']
+ else:
+  with (cache/'oi_reconciliation.csv').open() as f:
+   targets={r['Symbol']:r['Expiry'] for r in csv.DictReader(f) if r['Report date']==day and r['Intraday status']=='No sample'}
  counts={s:[s,e,0,0,0,0,0] for s,e in targets.items()}
  present={f.stem.split('_')[-1]:f for f in cache.glob('oi5_'+day+'_*.json')}
  for (s,e,k,t),token in mapped.items():

@@ -1,0 +1,12 @@
+const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs')
+const scope={}
+vm.runInNewContext(fs.readFileSync('strikes.js','utf8'),scope)
+const a=scope.oiGrid([['09:15',100,80],['09:25',0,1],['09:30',100,0],['15:25',1,null]])
+assert.equal(a.length,75)
+assert.equal(a[0][3],0.8)
+assert.equal(a[1][1],null)
+assert.equal(a[2][3],null)
+assert.equal(a[3][3],0)
+assert.equal(a[74][0],'15:25')
+assert.equal(a[74][3],null)
+console.log('Missing observations, session alignment and PCR checks passed')

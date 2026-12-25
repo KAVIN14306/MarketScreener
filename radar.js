@@ -180,7 +180,7 @@ function dayDesk(box,dir,live){
  draw();baseline()
 }
 async function compareFive(){
- $('body').innerHTML='<section><div class=row><input style="width:380px" id=five value="RELIANCE,INFY,TCS,HDFCBANK,SBIN"><button id=compareRun>Compare five</button><button id=seasonRun>Seasonality scan</button><select id=seasonMonth></select></div><p id=compareMsg></p><div id=compareData></div></section>'
+ $('body').innerHTML='<section><div class=row><input style="width:380px;max-width:100%" id=five value="RELIANCE,INFY,TCS,HDFCBANK,SBIN"><button id=compareRun>Compare five</button><button id=seasonRun>Seasonality scan</button><select id=seasonMonth></select></div><p id=compareMsg></p><div id=compareData></div></section>'
  const el=$('compareData'),msg=$('compareMsg'),month=$('seasonMonth')
  for(const m of 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' '))month.add(new Option(m))
  month.selectedIndex=new Date().getMonth()
@@ -212,6 +212,7 @@ async function compareFive(){
    const values=syms.map(s=>[...[1,2,7,8,21,9,13,3,15].map(i=>r[s]?.[i]),pe[s]?.[1],...(a.rows[s]||[])])
    msg.textContent='NSE archive '+d.date+' · P/E '+(p?.data?.date||'unavailable')+' · Missing data shown as —'
    el.innerHTML=dataTable(['Metric',...syms],prettyRows(['Close','Day %','1M %','3M %','1Y %','RS','Stage 2','Delivery %','20D delivery','P/E','Year end','ROE %','ROCE %','Debt/equity','Sales growth %','Profit growth %'].map((k,i)=>[k,...values.map(v=>v[i])])))
+   peerChart(el,syms)
   }catch{msg.textContent='Data unavailable'}
  }
  $('compareRun').onclick=()=>run();$('seasonRun').onclick=()=>run(true);run()
@@ -354,4 +355,85 @@ function trendLine(series){
  const min=Math.min(...series),max=Math.max(...series)
  const points=series.map((v,i)=>[2+i*86/(series.length-1),25-22*(v-min)/(max-min||1)].join(',')).join(' ')
  return '<svg width="90" height="28" viewBox="0 0 90 28" aria-label="Recent daily closes" role="img"><polyline fill="none" stroke="'+(series.at(-1)>=series[0]?'#0ba985':'#da5272')+'" stroke-linejoin="round" stroke-width="2" points="'+points+'"/></svg>'
+}
+function alignedReturns(series,months){
+ const maps=series.map(d=>new Map(d.rows.filter(r=>Number.isFinite(r[4])&&r[4]>0).map(r=>[r[0],r[4]])))
+ if(!maps.length)return []
+ const dates=[...maps[0].keys()].filter(date=>maps.every(m=>m.has(date))).sort()
+ if(dates.length<2)return []
+ const end=new Date(dates.at(-1)+'T00:00:00Z'),n=end.getUTCDate()
+ end.setUTCDate(1);end.setUTCMonth(end.getUTCMonth()-months)
+ end.setUTCDate(Math.min(n,new Date(Date.UTC(end.getUTCFullYear(),end.getUTCMonth()+1,0)).getUTCDate()))
+ const target=end.toISOString().slice(0,10)
+ const first=dates.findLastIndex(d=>d<=target)
+ if(first<0||end-Date.parse(dates[first])>7*86400000)return []
+ return dates.slice(first).map(d=>[d,...maps.map(m=>+(100*(m.get(d)/m.get(dates[first])-1)).toFixed(3))])
+}
+async function peerChart(host,syms){
+ const view=document.createElement('div')
+ view.className='peerChart'
+ host.prepend(view)
+ view.innerHTML='<div class=row><h2>Performance vs Nifty 50</h2><select aria-label="Comparison period">'+[1,3,6,12,36,60].map(m=>'<option value="'+m+'" '+(m===12?'selected':'')+'>'+(m<12?m+'M':m/12+'Y')+'</option>').join('')+'</select><button disabled>Export daily %</button></div><div class=peerChoices></div><p class=peerNote>Loading daily history…</p><div class=peerGraph></div><div class=peerLegend></div><div class=peerSummary></div>'
+ const find=s=>view.querySelector(s),period=find('select'),csv=find('button'),note=find('.peerNote'),graph=find('.peerGraph'),legend=find('.peerLegend')
+ const names=[...new Set(['NIFTY50',...syms])]
+ directoryData().then(dir=>{
+  if(!view.isConnected)return
+  const sector=dir.members[syms[0]]?.[0]
+  if(!sector)return
+  const peers=Object.keys(dir.members).filter(k=>dir.members[k][0]===sector&&!syms.includes(k)).sort().slice(0,6)
+  if(!peers.length)return
+  const box=find('.peerChoices')
+  box.textContent=syms[0]+' · '+sector+' · '+(syms.length===5?'Replace last stock':'Add peer')
+  for(const peer of peers){
+   const b=document.createElement('button')
+   b.textContent=peer;b.onclick=()=>{$('five').value=[...syms.slice(0,4),peer].join(',');$('compareRun').click()}
+   box.append(b)
+  }
+ })
+ const results=await Promise.all(names.map(async name=>{
+  try{
+   const data=await api('/studio?s='+encodeURIComponent(name))
+   if(data.rows.length>1)return {name,rows:data.rows}
+  }catch{}
+ }))
+ if(!view.isConnected)return
+ const series=results.filter(Boolean),missing=names.filter((_,i)=>!results[i])
+ const colors=['#f6cc70','#51eac2','#95baff','#ff8f9b','#d2a3ff','#67d4fa']
+ const periods=[1,3,6,12,36,60]
+ find('.peerSummary').innerHTML=dataTable(['Price return','1M %','3M %','6M %','1Y %','3Y %','5Y %'],series.map(d=>[d.name,...periods.map(m=>alignedReturns([d],m).at(-1)?.[1]??'—')]))
+ function draw(){
+  const rows=alignedReturns(series,+period.value)
+  csv.disabled=!rows.length
+  graph.replaceChildren();legend.replaceChildren()
+  const unavailable=missing.length?' Unavailable: '+missing.join(', '):''
+  if(!rows.length){note.textContent='Insufficient shared history. Choose a shorter period.'+unavailable;return}
+  const benchmark=series[0].name==='NIFTY50'
+  note.textContent=rows[0][0]+' to '+rows.at(-1)[0]+' · '+rows.length+' shared sessions · Yahoo Finance closes, excluding dividends. Table periods use each stock’s latest available date.'+unavailable
+  const vals=rows.flatMap(r=>r.slice(1)),lo=Math.min(...vals),hi=Math.max(...vals)
+  const x=i=>74+805*i/(rows.length-1),y=v=>22+220*(hi-v)/(hi-lo||1)
+  const labels=Array.from({length:5},(_,i)=>lo+(hi-lo)*i/4)
+  const grid=[...new Set([...labels,0])].map(v=>'<path d="M74 '+y(v)+' H879" stroke="'+(v===0?'#93a9c4':'#25435d')+'"/><text x="67" text-anchor="end" y="'+(4+y(v))+'">'+v.toFixed(1)+'%</text>').join('')
+  graph.innerHTML='<svg viewBox="0 0 900 280" role="img" aria-label="Cumulative price returns"><g fill="#c9d9ec" font-size="13">'+grid+'<text x="74" y="266">'+rows[0][0]+'</text><text x="879" text-anchor="end" y="266">'+rows.at(-1)[0]+'</text></g>'+series.map((d,j)=>'<polyline fill="none" stroke-width="2" stroke="'+colors[j]+'" points="'+rows.map((r,i)=>x(i)+','+y(r[j+1])).join(' ')+'"/>').join('')+'<line y1="12" y2="243" stroke="#f4f8ff" stroke-dasharray="4 4"/></svg>'
+  const svg=graph.querySelector('svg'),cursor=svg.querySelector('line')
+  function inspect(i){
+   cursor.setAttribute('x1',x(i));cursor.setAttribute('x2',x(i))
+   const r=rows[i]
+   legend.replaceChildren()
+   const tag=document.createElement('b');tag.textContent=r[0];legend.append(tag)
+   series.forEach((d,j)=>{
+    const item=document.createElement('span')
+    item.style.borderColor=colors[j]
+    item.textContent=d.name+' '+r[j+1].toFixed(2)+'%'+(benchmark&&j?' · '+(r[j+1]-r[1]).toFixed(2)+' pp':'')
+    legend.append(item)
+   })
+  }
+  svg.onpointermove=e=>{
+   const rect=svg.getBoundingClientRect(),v=((e.clientX-rect.left)*900/rect.width-74)/805
+   inspect(Math.round(Math.max(0,Math.min(1,v))*(rows.length-1)))
+  }
+  svg.onpointerleave=()=>inspect(rows.length-1)
+  inspect(rows.length-1)
+  csv.onclick=()=>wideCSV('orbit-relative-performance',['Date',...series.map(d=>d.name)],rows)
+ }
+ period.onchange=draw;draw()
 }

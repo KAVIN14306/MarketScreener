@@ -96,7 +96,37 @@ class Handler(BaseHTTPRequestHandler):
   try:
    if name=='/tick-progress':
     report_path=cache/'tick_progress.json'
-    data=report_path.read_bytes() if report_path.exists() else b'{}'
+    progress=json.loads(report_path.read_bytes()) if report_path.exists() else {}
+    downloads=cache/'ticks-download.log'
+    percents={}
+    if downloads.exists():
+     for line in downloads.read_text(errors='replace').splitlines():
+      fields=line.split()
+      if len(fields)==3 and fields[1].isdigit():
+       try:percents[fields[0]]=min(99.9,max(0,float(fields[2])))
+       except ValueError:continue
+    for row in progress.get('rows',[]):
+     row.append(100 if row[1]=='Complete' else percents.get(row[0],0))
+    checkpoint=cache/'oi5status_20261224.json'
+    if checkpoint.exists():
+     job=json.loads(checkpoint.read_bytes())
+     manifest=cache/'oi5plan_20261224.json'
+     if manifest.exists():
+      listed={row[-1] for row in json.loads(manifest.read_bytes())['todo']}
+      job['saved']=sum(1 for f in cache.glob('oi5_20261224_*.json') if f.stem.split('_')[-1] in listed and f.stat().st_size>2)
+     progress['oi']={k:job.get(k) for k in ['checked','total','saved','updated','status']}
+     if job.get('status')=='Running' and time.time()-checkpoint.stat().st_mtime>180:progress['oi']['status']='No recent update'
+    data=json.dumps(progress).encode()
+   elif name=='/oi-audit':
+    import csv
+    audit_path=cache/'oi_audit_20261224.csv'
+    with audit_path.open(newline='') as af:
+     reader=csv.reader(af)
+     head=next(reader)
+     data=json.dumps(dict(head=head,rows=list(reader),updated=audit_path.stat().st_mtime)).encode()
+   elif name=='/tick-supplement':
+    data=(cache/'nifty_tick_supplement.csv').read_bytes()
+    mime='text/csv'
    elif name=='/mwpl':data=json.dumps(mwpl.snapshot(),allow_nan=False).encode()
    elif name=='/day-baseline':
     from insights import day_baseline

@@ -80,12 +80,13 @@ function archiveLab(){
    recoveryPanel(panel,rows)
    practiceDesk(panel,s,expiry,rows,()=>imported)
    const match=$('useLibrary'),msg=$('libMatch')
-   match.onclick=async()=>{
+   match.onclick=async(event)=>{
+    const ticks=event?.target?.id==='tickApply'
     match.disabled=true
     let added=0,rejected=0
     const next=new Map()
     try{
-     const items=await libraryDays(s,expiry)
+     const items=ticks?readMinuteBundle(await fetch('/tick-supplement').then(r=>{if(!r.ok)throw Error();return r.text()})):await libraryDays(s,expiry)
      for(const item of items){
       if(!panel.isConnected||!match.isConnected)return
       const ref=rows.find(r=>r[0]===item.date&&r[1]===item.strike&&r[2]===item.type)
@@ -97,8 +98,8 @@ function archiveLab(){
        if(candidate){next.set(item.id,candidate);added+=candidate.rows.length}
       }catch{rejected++}
      }
-     if(added){imported=next;info.textContent='Saved library active for both tests';importField.value=''}
-     msg.textContent=items.length+' library sessions | '+added+' additional test minutes | '+rejected+' rejected. Broker archive unchanged.'
+     if(added){imported=next;info.textContent=(ticks?'Kaggle tick supplement':'Saved library')+' active for both tests';importField.value=''}
+     msg.textContent=items.length+(ticks?' tick sessions | ':' library sessions | ')+added+' additional test minutes | '+rejected+' rejected. Broker archive unchanged.'
     }catch{msg.textContent='Unable to read the saved library.'}
     finally{match.disabled=false}
    }
@@ -480,7 +481,8 @@ function pickContract(leg,quotes){
  return choices[0][0]
 }
 
-function simulateLeg(leg,data,start,end,fee){
+function simulateLeg(leg,data,start,end,fee,slipBps=0){
+ if(!Number.isFinite(slipBps)||slipBps<0||slipBps>=10000)throw Error('Invalid slippage')
  const prices=new Map(data.rows.map(r=>[r[0].slice(-5),r[4]]))
  const minutes=t=>Number(t.slice(0,2))*60+Number(t.slice(3))
  const trades=[],size=data.lot*leg.lots*leg.side
@@ -494,7 +496,8 @@ function simulateLeg(leg,data,start,end,fee){
   const gross=(price-entry)*size
   const reason=leg.stop&&gross<=-leg.stop?'Stop':leg.target&&gross>=leg.target?'Target':t===end?'Time':''
   if(!reason)continue
-  trades.push([leg.kind,leg.strike,size,opened,entry,t,price,reason,fee,Math.round((gross-fee)*100)/100])
+  const slippage=Math.round((entry+price)*Math.abs(size)*slipBps/100)/100
+  trades.push([leg.kind,leg.strike,size,opened,entry,t,price,reason,fee,slippage,Math.round((gross-fee-slippage)*100)/100])
   if(trades.length>leg.retries||m+1>=minutes(end))break
   entry=undefined
  }
@@ -508,8 +511,8 @@ function multiPanel(panel,s,expiry,rows,imported){
  <p id=retryProgress></p>
  <p>Uses the session times and supplemental CSV below. ATM is the strike with the smallest call–put price difference at entry. Offset in strike points. Premium selects the closest available entry close. A missing minute during a position skips the entire day.</p>
  <div class=row id=tradeDays></div><div id=legRows></div>
- <div class=row><button id=moreLeg>Add leg</button><label>Round-trip charges ₹ per leg <input type=number min=0 id=legFee value=0></label><button id=runLegs>Test strategy</button></div>
- <p>Stop and target use gross rupees per leg. Zero disables them. Re-entry uses the next minute close at the same strike. No slippage or margin model. Paper simulation only.</p><div id=multiOut></div>`
+ <div class=row><button id=moreLeg>Add leg</button><label>Round-trip charges ₹ per leg <input type=number min=0 id=legFee value=0></label><label>Slippage per side (bps) <input type=number min=0 max=9999 id=legSlip value=0></label><button id=runLegs>Test strategy</button></div>
+ <p>Stop and target use gross rupees per leg. Zero disables them. Re-entry uses the next minute close at the same strike. Slippage is charged against entry and exit premium on every round trip. 10 bps = 0.1% per side. Trigger prices use observed closes. No margin model. Paper simulation only.</p><div id=multiOut></div>`
  const progress=$('retryProgress')
  async function refresh(){
   if(!progress.isConnected)return
@@ -537,13 +540,13 @@ function multiPanel(panel,s,expiry,rows,imported){
  add('CE');add('PE')
  $('moreLeg').onclick=()=>add('CE')
  run.onclick=async()=>{
-  const source=imported(),start=$('aentry').value,end=$('aexit').value,fee=+$('legFee').value
+  const source=imported(),start=$('aentry').value,end=$('aexit').value,fee=+$('legFee').value,slip=+$('legSlip').value
   const legs=Array.from(list.children,row=>{
    const [side,kind,mode,value,lots,stop,target,retries]=Array.from(row.querySelectorAll('select,input'),x=>x.value)
    return {side:+side,kind,mode,value:+value,lots:+lots,stop:+stop,target:+target,retries:+retries}
   })
   const active=Array.from(days.querySelectorAll('input'),x=>x.checked)
-  if(!legs.length||!active.some(Boolean)||!start||!end||start<'09:15'||start>=end||end>'15:29'||fee<0||!Number.isFinite(fee)||legs.some(l=>!Number.isSafeInteger(l.lots)||l.lots<1||!Number.isInteger(l.retries)||l.retries<0||l.retries>20||l.stop<0||l.target<0||!Number.isFinite(l.value)||l.mode!=='ATM offset'&&l.value<=0))return out.textContent='Check times, weekdays, leg values and charges. Use 0–20 re-entries.'
+  if(!Number.isFinite(slip)||slip<0||slip>=10000||!legs.length||!active.some(Boolean)||!start||!end||start<'09:15'||start>=end||end>'15:29'||fee<0||!Number.isFinite(fee)||legs.some(l=>!Number.isSafeInteger(l.lots)||l.lots<1||!Number.isInteger(l.retries)||l.retries<0||l.retries>20||l.stop<0||l.target<0||!Number.isFinite(l.value)||l.mode!=='ATM offset'&&l.value<=0))return out.textContent='Check times, weekdays, leg values and charges. Use 0–20 re-entries.'
   run.disabled=true
   const trades=[],skips=[],daily=[]
   for(const date of [...new Set(rows.map(r=>r[0]))].sort()){
@@ -565,17 +568,23 @@ function multiPanel(panel,s,expiry,rows,imported){
      const item=source.get([s,expiry,strike,kind,date].join('|'))
      const broker=ref[3]?await api('/minute-day?'+new URLSearchParams({s,expiry,strike,kind,date})):{}
      const data=supplementDay(broker,item,ref)
-     for(const trade of simulateLeg({...leg,strike},data,start,end,fee))day.push([date,index+1,...trade])
+     for(const trade of simulateLeg({...leg,strike},data,start,end,fee,slip))day.push([date,index+1,...trade])
     }
     trades.push(...day)
     daily.push([date,day.length,Math.round(day.reduce((a,t)=>a+t.at(-1),0)*100)/100])
    }catch(e){skips.push([date,e.message||'Data unavailable'])}
   }
   run.disabled=false
-  const nets=daily.map(r=>r[2]),head=['Day','Leg','Type','Strike','Signed qty','In IST','Entry','Out IST','Exit','Reason','Charges','Net ₹']
+  const nets=daily.map(r=>r[2]),head=['Day','Leg','Type','Strike','Signed qty','In IST','Entry','Out IST','Exit','Reason','Charges','Slippage','Net ₹']
   out.innerHTML=pulseCards([['Net ₹',nets.length?money(nets.reduce((a,b)=>a+b,0)):'—'],['Winning days',nets.length?(100*nets.filter(v=>v>0).length/nets.length).toFixed(1)+'%':'—'],['Worst day ₹',nets.length?money(Math.min(...nets)):'—'],['Skipped',skips.length]])+dataTable(['Day','Trades','Net ₹'],daily)+(skips.length?dataTable(['Skipped day','Reason'],skips):'')+'<button>Export trades</button>'+dataTable(head,trades)
   out.querySelector('button').onclick=()=>wideCSV('orbit-trades',head,trades)
   performancePanel(out,daily,expiry)
+  if(trades.length){
+   const cost=trades.reduce((a,r)=>a+r[10],0),impact=trades.reduce((a,r)=>a+r[11],0)
+   const detail=document.createElement('p')
+   detail.textContent='Trading costs | Charges INR '+money(cost)+' | Slippage INR '+money(impact)+' at '+slip+' bps per side | Total INR '+money(cost+impact)
+   out.prepend(detail)
+  }
  }
 }
 
@@ -594,14 +603,21 @@ function recoveryPanel(panel,rows){
  panel.prepend(el)
  el.innerHTML='<div class=row><h2>Session coverage</h2><button id=allDates>All days</button><button id=coverageCsv>Export summary</button></div><p>Select a date to filter the archive table. Teal shows recorded minutes. Unobserved time includes periods without trades.</p><div id=coverageCards></div><div class=row><button id=useLibrary>Match saved CSV library</button><span id=libMatch role=status></span></div>'
  if($('asym').value.trim().toUpperCase()==='NIFTY'&&$('aexp').value==='2026-12-22'){
-  const progress=document.createElement('details')
+  const progress=document.createElement('div')
+  progress.className='downloadDesk'
+  archiveAudit(el)
   el.append(progress)
   async function checkTicks(){
    if(!progress.isConnected)return
    try{
     const d=await api('/tick-progress')
     if(!d.rows)return
-    progress.innerHTML='<summary>Independent tick check | '+d.added+' supplemental minutes</summary><p>Kaggle public snapshots by vaibhav9401. Last comparison '+new Date(d.updated*1000).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST. Last trade is the latest matched timestamp, not proof of uninterrupted coverage. Gap hits require further checks. Broker records stay unchanged.</p>'+dataTable(['Date','File','Last trade IST','Matched partial contracts','Gap hits','Accepted'],d.rows)
+    const j=d.oi
+    progress.innerHTML='<h3>Archive downloads</h3>'+(j?'<div class=oiJob><b>24 Dec OI · '+safeText(j.status)+'</b><span>'+j.checked+' / '+j.total+' checked · '+j.saved+' saved</span><progress value="'+j.checked+'" max="'+j.total+'"></progress><small>'+safeText(j.updated)+' IST</small></div>':'')+
+    '<h3>Independent tick check · '+d.added+' supplemental minutes</h3><div class=tickDays>'+d.rows.map(r=>'<div><b>'+r[0].slice(8)+' Dec</b><span>'+r[6]+'%</span><progress value="'+r[6]+'" max="100"></progress><small>'+safeText(r[1])+'</small></div>').join('')+'</div>'+
+    '<p>Approximate file progress from download checkpoints. Matched trades last checked '+new Date(d.updated*1000).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST. Sampled trades may miss activity. Broker files stay unchanged.</p>'+
+    '<button id=tickApply '+(d.added?'':'disabled')+'>Use checked minutes in paper tests</button><details><summary>Coverage by date · Kaggle / vaibhav9401</summary>'+dataTable(['Date','File','Latest matched IST','Matched partial contracts','Gap hits','Accepted'],d.rows.map(r=>r.slice(0,6)))+'</details>'
+    $('tickApply').onclick=e=>$('useLibrary').onclick(e)
    }catch{progress.textContent='Tick comparison unavailable'}
    if(progress.isConnected)setTimeout(checkTicks,90000)
   }
@@ -811,5 +827,27 @@ function practiceDesk(panel,s,expiry,rows,source){
    draw()
   }catch(e){message.textContent=e.message||'Replay unavailable'}
   finally{load.disabled=false;screen.inert=false}
+ }
+}
+
+function archiveAudit(el){
+ const audit=document.createElement('details')
+ audit.innerHTML='<summary>24 Dec 2026 · Contract-level OI audit</summary><div class=row><input placeholder="Symbol" aria-label="OI symbol"><select aria-label="OI status"><option>Traded without samples</option><option>Full</option><option>Partial</option><option>No trades or samples</option><option>Pending</option><option>All</option></select><button>Export filtered CSV</button></div><p></p><div class=auditRows></div>'
+ el.append(audit)
+ const input=audit.querySelector('input'),filter=audit.querySelector('select'),status=audit.querySelector('p'),target=audit.querySelector('.auditRows')
+ audit.ontoggle=async()=>{
+  if(!audit.open)return
+  status.textContent='Checking the latest completed audit…'
+  try{
+   const d=await api('/oi-audit')
+   function draw(){
+    const chosen=d.rows.filter(r=>(filter.value==='All'||r.at(-1)===filter.value)&&r[0].includes(input.value.toUpperCase().trim()))
+    status.textContent=chosen.length+' matches · first 100 shown · audited '+new Date(d.updated*1000).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST. Closing OI is a separate NSE observation. Reopen to refresh.'
+    target.innerHTML=dataTable(d.head,chosen.slice(0,100))
+    audit.querySelector('button').onclick=()=>wideCSV('orbit-contracts',d.head,chosen)
+   }
+   input.oninput=filter.onchange=draw
+   draw()
+  }catch{status.textContent='No completed contract audit available.'}
  }
 }
