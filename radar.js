@@ -40,6 +40,7 @@ async function radarPage(i){
  if(!box.isConnected)return
  const tests={
  'Breakout quality':r=>grade(r)!=null,'Volume spikes':()=>true,'Delivery %':r=>Number.isFinite(r[3]),'Above delivery average':r=>r[15]!=null&&r[3]>r[15],
+ 'Breakdown':()=>true,
  'Momentum':()=>true,
  'Momentum acceleration':r=>r[6]>0&&r[7]>0&&r[6]*4>r[7]&&r[5]>1&&r[1]>=.9*r[17]&&r[17]>0,
  'Trend template':r=>r[13]==='Yes'&&r[18]>0&&r[1]>=1.3*r[18]&&r[1]>=.75*r[17]&&r[9]>=70,
@@ -59,6 +60,29 @@ async function radarPage(i){
  $('qualityDesk').before(volume)
  volume.innerHTML='<div class=row><select aria-label="Volume average" id=vPeriod><option value="21">Prior 21 sessions</option><option value="50">Prior 50 sessions</option></select><select id=vMove aria-label="Price direction"><option>All moves</option><option>Up</option><option>Down</option><option>Flat</option></select><button id=vExport>Export spikes</button></div><div class=row id=vBands></div><p>Daily NSE volume vs previous sessions. Direction uses the price change. Select a symbol for the latest completed 15-minute bar.</p><div id=vDetails role=status></div>'
  const batch=volumeBatch(volume)
+ const falls=document.createElement('div')
+ volume.before(falls)
+ falls.innerHTML='<div class=row id=fallBands></div><div class=row><label><input type=checkbox id=fallBand> Also include lower-band closes</label><label><input type=checkbox id=fallPrice> Exclude below ₹20</label><label>Min shares <input type=number min=0 step=1 id=fallShares value=0 style="width:110px"></label><button id=fallSave>Save filters</button><button id=fallCsv>Export declines</button><small id=fallStatus role=status></small></div><p>Daily NSE closes · Volume multiple vs 50 previous sessions. Band labels require a broker lower limit from the same date. A close at the limit does not establish a locked order book. Counts include the price and volume filters but exclude extra band matches.</p>'
+ let threshold=5
+ try{
+  const saved=JSON.parse(localStorage.getItem('orbitDeclines'))
+  if(saved&&[5,10,15,20].includes(saved.threshold)){
+   threshold=saved.threshold
+   $('fallPrice').checked=!!saved.price;$('fallBand').checked=!!saved.band
+   $('fallShares').value=saved.shares
+  }
+ }catch{}
+ $('fallSave').onclick=()=>{
+  if(!$('fallShares').reportValidity())return
+  try{
+   localStorage.setItem('orbitDeclines',JSON.stringify({threshold,price:$('fallPrice').checked,band:$('fallBand').checked,shares:val('fallShares')}))
+   $('fallStatus').textContent='Saved on this device'
+  }catch{$('fallStatus').textContent='Storage unavailable'}
+ }
+ $('fallBands').onclick=e=>{
+  const button=e.target.closest('button')
+  if(button){threshold=Number(button.value);offset=0;draw()}
+ }
  const rsi=document.createElement('div')
  volume.before(rsi)
  rsi.innerHTML='<div class=row><select id=rsMode aria-label="RSI condition"><option>Below</option><option>Breaking below</option><option>Crossing up</option><option>Above</option></select><label>RSI level <input id=rsLevel type=number min=1 max=99 value=30 style="width:75px"></label><button id=rsExport>Export RSI</button></div><div class=row id=rsBands></div><p id=rsInfo role=status></p>'
@@ -105,7 +129,9 @@ async function radarPage(i){
   rsi.hidden=!isRS
   const isMomentum=$('rdScan').value==='Momentum'
   momentum.hidden=!isMomentum
-  $('rdScan').parentElement.nextElementSibling.hidden=spikes||isDelivery||isRange||isRS||isMomentum
+  const isFall=$('rdScan').value==='Breakdown'
+  falls.hidden=!isFall
+  $('rdScan').parentElement.nextElementSibling.hidden=spikes||isDelivery||isRange||isRS||isMomentum||isFall
   request++
   const rows=[]
   for(const r of d.rows){
@@ -186,6 +212,25 @@ async function radarPage(i){
    $('rdRows').querySelectorAll('tbody tr').forEach((tr,i)=>{
     const n=page[i][1]
     if(n!=null)tr.cells[1].style.background='linear-gradient(90deg,'+(n<30?'#e8963d66':n>70?'#15b29366':'#5881e366')+' '+n+'%,transparent 0)'
+   })
+   $('rdCount').textContent=list.length+' matches · page '+(offset/100+1)
+   $('rdPrev').disabled=!offset;$('rdNext').disabled=offset+100>=list.length
+   return
+  }
+  if(isFall){
+   $('fallStatus').textContent=''
+   const base=rows.map(([s])=>daily[s]).filter(r=>r[4]>=val('fallShares')&&(!$('fallPrice').checked||r[1]>=20))
+   $('fallBands').innerHTML=[5,10,15,20].map(n=>'<button style="flex:1;min-width:76px;padding:12px;color:white;background:'+(threshold===n?'#a33352':'#25354e')+'" aria-pressed="'+(threshold===n)+'" value="'+n+'">−'+n+'% · '+base.filter(r=>r[2]<=-n).length+'</button>').join('')
+   const list=base.map(r=>[r[0],r[2],r[1],lowerClose(r,live[r[0]],d.date),r[4],r[5],rangePosition(r)?.[4]??null,r[13],dir.members[r[0]]?.[0],r[11]])
+    .filter(r=>r[1]<=-threshold||($('fallBand').checked&&r[3]==='At limit')).sort((a,b)=>a[1]-b[1]||b[4]-a[4])
+   const labels=['Symbol','Day %','Close','Lower band','Shares','Volume ×','Below high %','Stage 2','Industry','55-bar signal']
+   $('fallCsv').disabled=!list.length
+   $('fallCsv').onclick=()=>wideCSV('orbit-declines-'+d.date,labels,list)
+   const page=list.slice(offset,offset+100)
+   $('rdRows').innerHTML=dataTable(labels,prettyRows(page))
+   $('rdRows').querySelectorAll('tbody tr').forEach((tr,i)=>{
+    tr.cells[1].style.background='linear-gradient(90deg,#d8496955 '+Math.min(100,Math.abs(page[i][1])*5)+'%,transparent 0)'
+    if(page[i][3]==='At limit')tr.cells[3].style.cssText='background:#923452;color:white'
    })
    $('rdCount').textContent=list.length+' matches · page '+(offset/100+1)
    $('rdPrev').disabled=!offset;$('rdNext').disabled=offset+100>=list.length
@@ -290,6 +335,10 @@ async function radarPage(i){
  box.oninput=()=>{offset=0;draw()}
  $('rdPrev').onclick=()=>{offset-=100;draw()};$('rdNext').onclick=()=>{offset+=100;draw()};draw()
  }catch{if(box.isConnected)head.textContent='Daily data unavailable. Reopen this page to retry.'}
+}
+function lowerClose(row,quote,date){
+ if(!quote||quoteDate(quote[10])!==date||!Number.isFinite(quote[14])||quote[14]<=0||!Number.isFinite(row[1]))return null
+ return Math.abs(row[1]-quote[14])<0.005?'At limit':'Away'
 }
 function momentumRanks(rows){
  const data=rows.filter(r=>[7,8,22,5].every(k=>Number.isFinite(r[k]))).map(r=>[r[0],r[7],r[8],r[22],r[5],3*r[7]-r[8]])

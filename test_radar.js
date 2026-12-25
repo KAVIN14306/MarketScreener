@@ -69,3 +69,12 @@ assert.deepEqual([...scores.values()],[0,50,50,100])
 assert.equal(scores.has('E'),false)
 assert.equal(ctx.momentumRanks([momentumRow('A',1)]).size,0)
 console.log('Momentum ranking and ties passed')
+const quote=[]
+quote[10]='24-Dec-2026 15:30:00';quote[14]=110
+assert.equal(ctx.lowerClose(r,quote,'2026-12-24'),'At limit')
+assert.equal(ctx.lowerClose(r,quote,'2026-12-23'),null)
+quote[14]=100
+assert.equal(ctx.lowerClose(r,quote,'2026-12-24'),'Away')
+quote[14]=0
+assert.equal(ctx.lowerClose(r,quote,'2026-12-24'),null)
+console.log('Lower limit dates and missing bands passed')
