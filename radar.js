@@ -46,6 +46,7 @@ async function radarPage(i){
  'Growth + strength':(r,f)=>f[4]>=20&&f[5]>=25&&f[1]>=15&&r[9]>=80,
  'Liquid penny':(r,f)=>r[1]<50&&r[4]>=100000&&f[1]>0&&f[3]!=null&&f[3]<=1,
  'Stage + candle':r=>r[13]==='Yes'&&(r[12]==='Hammer'||r[11]==='Breakout'),
+ 'RSI 14':r=>Number.isFinite(r[10]),
  '52-week range':r=>rangePosition(r)!=null,
  'All symbols':()=>true
  }
@@ -57,6 +58,15 @@ async function radarPage(i){
  $('qualityDesk').before(volume)
  volume.innerHTML='<div class=row><select aria-label="Volume average" id=vPeriod><option value="21">Prior 21 sessions</option><option value="50">Prior 50 sessions</option></select><select id=vMove aria-label="Price direction"><option>All moves</option><option>Up</option><option>Down</option><option>Flat</option></select><button id=vExport>Export spikes</button></div><div class=row id=vBands></div><p>Daily NSE volume vs previous sessions. Direction uses the price change. Select a symbol for the latest completed 15-minute bar.</p><div id=vDetails role=status></div>'
  const batch=volumeBatch(volume)
+ const rsi=document.createElement('div')
+ volume.before(rsi)
+ rsi.innerHTML='<div class=row><select id=rsMode aria-label="RSI condition"><option>Below</option><option>Breaking below</option><option>Crossing up</option><option>Above</option></select><label>RSI level <input id=rsLevel type=number min=1 max=99 value=30 style="width:75px"></label><button id=rsExport>Export RSI</button></div><div class=row id=rsBands></div><p id=rsInfo role=status></p>'
+ let priorRS=null,loadingRS=false
+ const previousDate=d.dates?.filter(x=>x<d.date).sort().at(-1)
+ $('rsBands').onclick=e=>{
+  const b=e.target.closest('button')
+  if(b){$('rsLevel').value=b.value;offset=0;draw()}
+ }
  const range=document.createElement('div')
  volume.before(range)
  range.innerHTML='<div class=row><select id=rangeEnd aria-label="Range endpoint"><option>Near high</option><option>Near low</option></select><select id=rangeLimit aria-label="Distance from endpoint"><option value="0">At extreme</option><option value="2">Within 2%</option><option value="5" selected>Within 5%</option><option value="10">Within 10%</option><option value="1000000">All distances</option></select><button id=rangeCsv>Export range</button></div><p>Last 252 available NSE sessions including the selected close. Position runs from 0% at the low to 100% at the high. Prices are unadjusted.</p>'
@@ -85,7 +95,9 @@ async function radarPage(i){
   delivery.hidden=!isDelivery
   const isRange=$('rdScan').value==='52-week range'
   range.hidden=!isRange
-  $('rdScan').parentElement.nextElementSibling.hidden=spikes||isDelivery||isRange
+  const isRS=$('rdScan').value==='RSI 14'
+  rsi.hidden=!isRS
+  $('rdScan').parentElement.nextElementSibling.hidden=spikes||isDelivery||isRange||isRS
   request++
   const rows=[]
   for(const r of d.rows){
@@ -100,6 +112,40 @@ async function radarPage(i){
     continue
    }
    rows.push([r[0],grade(r),r[1],r[2],r[9],r[5],r[3],r[15],r[13],r[12],r[19],r[20],f[1],f[4],f[5]])
+  }
+  if(isRS){
+   if(previousDate&&!priorRS&&!loadingRS){
+    loadingRS=true
+    api('/desk?s=equity:'+previousDate).then(prev=>{
+     if(prev.date!==previousDate||!prev.rows?.length)throw Error()
+     priorRS=radarMap(prev.rows)
+    }).catch(()=>{priorRS={}}).finally(()=>{
+     loadingRS=false
+     if(box.isConnected&&$('rdScan').value==='RSI 14'){offset=0;draw()}
+    })
+   }
+   const mode=$('rsMode').selectedIndex,level=Number($('rsLevel').value)
+   const all=rows.map(([s])=>{
+    const r=daily[s],old=priorRS?.[s]?.[10]
+    return [s,r[10],old??null,Number.isFinite(old)?+(r[10]-old).toFixed(1):null,r[1],r[2],r[5],r[9],r[13],r[8]]
+   })
+   const matches=n=>all.filter(r=>rsiMatch(r[1],r[2],n,mode))
+   const list=matches(level).sort((a,b)=>mode<2?a[1]-b[1]:b[1]-a[1])
+   $('rsBands').innerHTML=[20,30,40,50,60,70,80].map(n=>'<button style="flex:1;min-width:78px;background:'+(level===n?'#117660':'#20354c')+';color:white" aria-pressed="'+(level===n)+'" value="'+n+'">'+n+' · '+matches(n).length+'</button>').join('')
+   const ready=priorRS&&Object.keys(priorRS).length>0
+   $('rsInfo').textContent=(!Number.isInteger(level)||level<1||level>99?'Enter a whole level from 1 to 99. ':loadingRS?'Loading previous session… ':ready?'Previous close '+previousDate+' · ':'Prior session unavailable. Crossings disabled. ')+'RSI uses 14 simple daily changes. Volume multiples use 50 sessions.'
+   const labels=['Symbol','RSI 14','Prior RSI','Change','Close','Day %','Volume ×','RS','Stage 2','63 bars %']
+   $('rsExport').disabled=!list.length
+   $('rsExport').onclick=()=>wideCSV('orbit-rsi-'+d.date,labels,list)
+   const page=list.slice(offset,offset+100)
+   $('rdRows').innerHTML=dataTable(labels,prettyRows(page))
+   $('rdRows').querySelectorAll('tbody tr').forEach((tr,i)=>{
+    const n=page[i][1]
+    tr.cells[1].style.background='linear-gradient(90deg,'+(n<30?'#e8963d66':n>70?'#15b29366':'#5881e366')+' '+n+'%,transparent 0)'
+   })
+   $('rdCount').textContent=list.length+' matches · page '+(offset/100+1)
+   $('rdPrev').disabled=!offset;$('rdNext').disabled=offset+100>=list.length
+   return
   }
   if(isRange){
    const key=$('rangeEnd').selectedIndex?5:4
@@ -200,6 +246,13 @@ async function radarPage(i){
  box.oninput=()=>{offset=0;draw()}
  $('rdPrev').onclick=()=>{offset-=100;draw()};$('rdNext').onclick=()=>{offset+=100;draw()};draw()
  }catch{if(box.isConnected)head.textContent='Daily data unavailable. Reopen this page to retry.'}
+}
+function rsiMatch(now,prior,level,mode){
+ if(!Number.isFinite(now)||!Number.isInteger(level)||level<1||level>99)return false
+ if(mode===0)return now<level
+ if(mode===3)return now>level
+ if(!Number.isFinite(prior))return false
+ return mode===1?prior>=level&&now<level:mode===2&&prior<=level&&now>level
 }
 function rangePosition(r){
  const close=r[1],high=r[17],low=r[18]
