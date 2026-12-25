@@ -369,6 +369,24 @@ function alignedReturns(series,months){
  if(first<0||end-Date.parse(dates[first])>7*86400000)return []
  return dates.slice(first).map(d=>[d,...maps.map(m=>+(100*(m.get(d)/m.get(dates[first])-1)).toFixed(3))])
 }
+function peerRisk(series,rows){
+ if(rows.length<2)return []
+ const closes=series.map(d=>new Map(d.rows.filter(r=>Number.isFinite(r[4])&&r[4]>0).map(r=>[r[0],r[4]])))
+ const changes=closes.map(m=>rows.slice(1).map(([date],i)=>m.get(date)/m.get(rows[i][0])-1))
+ return series.map(({name},j)=>{
+  let peak=0,worst=0,current=0,wins=0
+  for(const [date] of rows){
+   const price=closes[j].get(date)
+   peak=Math.max(peak,price)
+   current=100*(price/peak-1)
+   worst=Math.min(worst,current)
+  }
+  const n=changes[j].length
+  const compare=j>0&&series[0].name==='NIFTY50'
+  if(compare)changes[j].forEach((v,i)=>{if(v>changes[0][i]+1e-12)wins++})
+  return [name,worst.toFixed(2)+'%',current.toFixed(2)+'%',compare?wins+' / '+n:'—',compare?(100*wins/n).toFixed(1)+'%':'—']
+ })
+}
 async function peerChart(host,syms){
  const view=document.createElement('div')
  view.className='peerChart'
@@ -401,13 +419,19 @@ async function peerChart(host,syms){
  const colors=['#f6cc70','#51eac2','#95baff','#ff8f9b','#d2a3ff','#67d4fa']
  const periods=[1,3,6,12,36,60]
  find('.peerSummary').innerHTML=dataTable(['Price return','1M %','3M %','6M %','1Y %','3Y %','5Y %'],series.map(d=>[d.name,...periods.map(m=>alignedReturns([d],m).at(-1)?.[1]??'—')]))
+ const risk=document.createElement('div')
+ legend.after(risk)
  function draw(){
+  risk.replaceChildren()
   const rows=alignedReturns(series,+period.value)
   csv.disabled=!rows.length
   graph.replaceChildren();legend.replaceChildren()
   const unavailable=missing.length?' Unavailable: '+missing.join(', '):''
   if(!rows.length){note.textContent='Insufficient shared history. Choose a shorter period.'+unavailable;return}
   const benchmark=series[0].name==='NIFTY50'
+  risk.innerHTML='<h3>Drawdowns · '+period.selectedOptions[0].text+'</h3>'+
+   dataTable(['Symbol','Max drawdown','From peak','Beat Nifty','Win rate'],peerRisk(series,rows))+
+   '<p class="peerNote">Peaks use closing prices within this period. Wins count returns above Nifty between consecutive shared dates. Ties count as zero wins.</p>'
   note.textContent=rows[0][0]+' to '+rows.at(-1)[0]+' · '+rows.length+' shared sessions · Yahoo Finance closes, excluding dividends. Table periods use each stock’s latest available date.'+unavailable
   const vals=rows.flatMap(r=>r.slice(1)),lo=Math.min(...vals),hi=Math.max(...vals)
   const x=i=>74+805*i/(rows.length-1),y=v=>22+220*(hi-v)/(hi-lo||1)

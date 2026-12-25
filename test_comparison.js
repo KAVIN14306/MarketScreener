@@ -12,3 +12,8 @@ assert.equal(ctx.alignedReturns([a,b],12).length,0)
 assert.equal(ctx.alignedReturns([a,bars([['2024-03-31',99]])],1).length,0)
 assert.equal(ctx.alignedReturns([],1).length,0)
 console.log('Aligned returns, leap month and short histories passed')
+const peers=[{name:'NIFTY50',...bars([['a',100],['b',110],['c',100],['d',100]])},{name:'ABC',...bars([['a',50],['b',60],['c',45],['d',45]])}]
+const common=['a','b','c','d'].map(d=>[d])
+assert.deepEqual([...ctx.peerRisk(peers,common)[1]],['ABC','-25.00%','-25.00%','1 / 3','33.3%'])
+assert.equal(ctx.peerRisk(peers.slice(1),common)[0][3],'—')
+assert.equal(ctx.peerRisk(peers,[]).length,0)
