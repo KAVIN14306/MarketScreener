@@ -44,6 +44,20 @@ def snapshot():
                 data['note'] = 'Stale · ' + data['note']
                 return data
             return dict(caps={}, note='Market caps unavailable. Choose equal area.')
+def financial_basis(raw):
+    from annual import filename
+    basis={}
+    for s,values in raw.items():
+        _,eps,equity,income,debt,revenue=values
+        try:
+            annual=json.loads(filename(s).read_bytes()) or {}
+        except (OSError,ValueError):
+            annual={}
+        prior=annual.get('previous',{})
+        current=annual.get('current',{})
+        basis[s]=[eps,equity,prior.get('NetIncome'),current.get('NetIncome'),prior.get('OperatingRevenue'),annual.get('date'),current.get('StockholdersEquity'),prior.get('StockholdersEquity')]
+    return basis
+
 def financial_snapshot():
     """Read public NSE ratios separately from primary filings."""
     with lock:
@@ -51,16 +65,19 @@ def financial_snapshot():
         if path.exists() and time.time()-path.stat().st_mtime<86400:
             return json.loads(path.read_bytes())
         columns=['name','type','currency','price_earnings_ttm','return_on_equity_fy','debt_to_equity_fy','total_revenue_yoy_growth_fy','net_income_yoy_growth_fy']
+        columns+=['close','earnings_per_share_diluted_ttm','total_equity_fy','net_income_fy','total_debt_fy','total_revenue_fy']
         try:
             r=requests.post('https://scanner.tradingview.com/india/scan',json={'filter':[{'left':'exchange','operation':'equal','right':'NSE'}],'columns':columns,'range':[0,10000]},timeout=25)
             r.raise_for_status()
-            rows={}
+            rows={};raw={}
             for item in r.json()['data']:
                 s,kind,ccy,*values=item['d']
-                if item['s']!='NSE:'+s or ccy!='INR' or kind not in ('stock','fund') or len(values)!=5:continue
-                rows[s]=[kind]+[v if type(v) in (float,int) and math.isfinite(v) else None for v in values]
+                if item['s']!='NSE:'+s or ccy!='INR' or kind not in ('stock','fund') or len(values)!=11:continue
+                values=[v if type(v) in (float,int) and math.isfinite(v) else None for v in values]
+                rows[s]=[kind]+values[:5]
+                if kind=='stock':raw[s]=values[5:]
             if len(rows)<1000:raise ValueError()
-            data=dict(rows=rows,retrieved=dt.datetime.now(zone).isoformat(timespec='minutes'))
+            data=dict(rows=rows,basis=financial_basis(raw),retrieved=dt.datetime.now(zone).isoformat(timespec='minutes'))
             save(path.name,data)
             return data
         except (requests.RequestException,KeyError,TypeError,ValueError):

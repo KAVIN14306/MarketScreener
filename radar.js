@@ -66,6 +66,7 @@ async function radarPage(i){
  penny.innerHTML='<div class=row><label>Price below ₹ <input id=pnPrice type=number min=0 step=0.01 value=20></label><label>Min 21-session avg shares <input id=pnShares type=number min=0 value=100000></label><label><input type=checkbox id=pnGood> Fundamentals only</label><button id=pnExport>Export matches</button></div><p id=pnStatus role=status></p><p>Fundamentals filter requires positive P/E up to 60, ROE ≥ 8%, debt/equity below 1 and positive annual sales and profit growth. Missing inputs are excluded. Low-priced shares may be illiquid.</p>'
  let peData,pePending=false
  let reference
+ penny.insertAdjacentHTML('beforeend','<select id=pnReview aria-label="Financial review"><option>All outcomes</option><option>Incomplete ratios</option><option>Returned to profit</option><option>Loss narrowed</option><option>Loss widened</option><option>Needs more data</option></select><p id=pnReviewNote></p>')
  penny.insertAdjacentHTML('beforeend','<label><input id=pnRef type=checkbox checked> Supplement missing ratios from TradingView</label><p id=pnSource></p>')
  const falls=document.createElement('div')
  volume.before(falls)
@@ -245,18 +246,23 @@ async function radarPage(i){
    const list=stocks.map(r=>{
     const s=r[0],ref=reference?.rows?.[s]
     const {f,pe,used,missing}=fillFinancials(a.rows[s]||[],peData?.map[s]?.[1],$('pnRef').checked?ref:null)
-    return [s,r[1],r[2],r[23],pe,f[1],f[3],f[4],f[5],r[13],r[9],f[0],pennyQuality(pe,f),used.join(' '),missing.join(' ')]
+    const basis=$('pnRef').checked?reference?.basis?.[s]:null
+    return [s,r[1],r[2],r[23],pe,f[1],f[3],f[4],f[5],r[13],r[9],f[0],pennyQuality(pe,f),used.join(' '),missing.join(' '),...financialReview(missing,basis)]
    }).sort((a,b)=>b[3]-a[3])
-   const good=list.filter(r=>r[12]==='Pass'),selected=strict?good:list
+   const good=list.filter(r=>r[12]==='Pass'),review=$('pnReview')
+   const selected=(strict?good:list).filter(r=>!review.selectedIndex||(review.selectedIndex===1?r[12]==='Incomplete':review.selectedIndex===5?!!r[18]:r[15]===review.value))
+   $('pnReviewNote').textContent=list.filter(r=>r[15]==='Returned to profit').length+' returned to profit · '+list.filter(r=>r[18]).length+' need more data. Profit changes use annual net income in ₹ crore. EPS uses TradingView. Equity uses annual statements first, then TradingView. Clear Fundamentals only to inspect incomplete records.'
    $('pnStatus').textContent='NSE P/E · '+(pePending?'loading…':peData?.date||'unavailable')+' · '+eligible.length+' price and volume matches · '+good.length+' pass · '+list.filter(r=>r[12]==='Incomplete').length+' incomplete'
    $('pnSource').textContent=(eligible.length-stocks.length)+' funds excluded · '+list.filter(r=>r[13]).length+' supplemented · TradingView '+(reference?.stale?'stale ':'')+(reference?.retrieved||'unavailable')+'. TTM P/E and latest FY ratios may differ in period or definition from primary data.'
    const labels=['Stock','Close','Day %','Avg shares','P/E','ROE %','Debt/equity','Sales %','Profit %','Stage 2','RS','Primary FY','Fundamentals','TradingView fields','Missing']
+   labels.push('Annual outcome','Profit change ₹ cr','Ratio limits','Unresolved','Basis FY')
    $('pnExport').disabled=!selected.length||pePending
    $('pnExport').onclick=()=>wideCSV('orbit-penny-'+d.date,labels,selected)
    const page=selected.slice(offset,offset+100)
    $('rdRows').innerHTML=dataTable(labels,prettyRows(page))
    $('rdRows').querySelectorAll('tbody tr').forEach((tr,i)=>{
     tr.cells[12].style.cssText='color:white;background:'+({Pass:'#087564',Incomplete:'#815320',Fail:'#744058'})[page[i][12]]
+    if(page[i][15])tr.cells[0].append(document.createElement('br'),document.createTextNode(page[i][15]))
    })
    $('rdCount').textContent=selected.length+' matches · page '+(offset/100+1)
    $('rdPrev').disabled=!offset;$('rdNext').disabled=offset+100>=selected.length
@@ -380,6 +386,24 @@ async function radarPage(i){
  box.oninput=()=>{offset=0;draw()}
  $('rdPrev').onclick=()=>{offset-=100;draw()};$('rdNext').onclick=()=>{offset+=100;draw()};draw()
  }catch{if(box.isConnected)head.textContent='Daily data unavailable. Reopen this page to retry.'}
+}
+function financialReview(missing,basis){
+ const [eps,tvEquity,prior,current,sales,fy,book,oldBook]=basis||[]
+ const equity=book??tvEquity
+ const known=new Set(),notes=[]
+ if(missing.includes('PE')&&Number.isFinite(eps)&&eps<=0){known.add('PE');notes.push('Nonpositive EPS')}
+ if(Number.isFinite(equity)&&equity<=0&&missing.some(k=>['Debt','ROE'].includes(k))){
+  known.add('Debt');known.add('ROE');notes.push('Nonpositive equity')
+ }
+ if(missing.includes('Sales')&&Number.isFinite(sales)&&sales<=0){known.add('Sales');notes.push('Nonpositive base sales')}
+ if(missing.includes('ROE')&&!known.has('ROE')&&Number.isFinite(oldBook)&&oldBook<=0){known.add('ROE');notes.push('Nonpositive opening equity')}
+ const valid=Number.isFinite(prior)&&Number.isFinite(current)
+ let outcome=''
+ if(valid&&prior<=0){
+  if(missing.includes('Profit')){known.add('Profit');notes.push('Nonpositive base profit')}
+  outcome=current>0?(prior<0?'Returned to profit':'Profit after break-even'):current===0?'Break-even':current>prior?'Loss narrowed':current<prior?'Loss widened':'Loss unchanged'
+ }
+ return [outcome,valid?(current-prior)/1e7:null,notes.join(' · '),missing.filter(k=>!known.has(k)).join(' '),fy]
 }
 function fillFinancials(original,pe,ref){
  const f=original.slice(),used=[],missing=[]
