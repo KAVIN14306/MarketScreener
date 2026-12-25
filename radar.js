@@ -62,6 +62,7 @@ async function radarPage(i){
  volume.before(rsi)
  rsi.innerHTML='<div class=row><select id=rsMode aria-label="RSI condition"><option>Below</option><option>Breaking below</option><option>Crossing up</option><option>Above</option></select><label>RSI level <input id=rsLevel type=number min=1 max=99 value=30 style="width:75px"></label><button id=rsExport>Export RSI</button></div><div class=row id=rsBands></div><p id=rsInfo role=status></p>'
  let priorRS=null,loadingRS=false
+ let historyPromise
  const previousDate=d.dates?.filter(x=>x<d.date).sort().at(-1)
  $('rsBands').onclick=e=>{
   const b=e.target.closest('button')
@@ -135,10 +136,32 @@ async function radarPage(i){
    const ready=priorRS&&Object.keys(priorRS).length>0
    $('rsInfo').textContent=(!Number.isInteger(level)||level<1||level>99?'Enter a whole level from 1 to 99. ':loadingRS?'Loading previous session… ':ready?'Previous close '+previousDate+' · ':'Prior session unavailable. Crossings disabled. ')+'RSI uses 14 simple daily changes. Volume multiples use 50 sessions.'
    const labels=['Symbol','RSI 14','Prior RSI','Change','Close','Day %','Volume ×','RS','Stage 2','63 bars %']
+   const dates=d.dates.filter(x=>x<=d.date).sort()
+   historyPromise??=Promise.all([0,15,30,45,60].map(async back=>{
+    const end=dates.at(-1-back)
+    if(!end)return null
+    const part=await api('/day-baseline?date='+end)
+    return part.date===dates.at(-2-back)?part.rows:null
+   })).catch(()=>null)
    $('rsExport').disabled=!list.length
    $('rsExport').onclick=()=>wideCSV('orbit-rsi-'+d.date,labels,list)
    const page=list.slice(offset,offset+100)
    $('rdRows').innerHTML=dataTable(labels,prettyRows(page))
+   const table=$('rdRows').querySelector('table')
+   const heading=document.createElement('th')
+   heading.textContent='63-session trend'
+   table.tHead.rows[0].insertBefore(heading,table.tHead.rows[0].cells[2])
+   const cells=Array.from(table.querySelectorAll('tbody tr'),tr=>tr.insertCell(2))
+   cells.forEach(cell=>cell.textContent='…')
+   historyPromise.then(parts=>{
+    if(!table.isConnected)return
+    cells.forEach((cell,i)=>{
+     const prices=recentCloses(parts,page[i][0],page[i][4])
+     if(!prices){cell.textContent='—';cell.title='Incomplete NSE close history';return}
+     cell.innerHTML=trendLine(prices)
+     cell.title=dates.at(-64)+' to '+d.date+' · ₹'+prices[0]+' → ₹'+prices.at(-1)
+    })
+   })
    $('rdRows').querySelectorAll('tbody tr').forEach((tr,i)=>{
     const n=page[i][1]
     tr.cells[1].style.background='linear-gradient(90deg,'+(n<30?'#e8963d66':n>70?'#15b29366':'#5881e366')+' '+n+'%,transparent 0)'
@@ -246,6 +269,13 @@ async function radarPage(i){
  box.oninput=()=>{offset=0;draw()}
  $('rdPrev').onclick=()=>{offset-=100;draw()};$('rdNext').onclick=()=>{offset+=100;draw()};draw()
  }catch{if(box.isConnected)head.textContent='Daily data unavailable. Reopen this page to retry.'}
+}
+function recentCloses(parts,symbol,close){
+ if(parts?.length!==5)return null
+ const chunks=parts.map(part=>part?.[symbol]?.[3])
+ if(chunks.some(chunk=>chunk?.length!==15))return null
+ const prices=chunks.reverse().flat().slice(-63).concat(close)
+ return prices.every(v=>Number.isFinite(v)&&v>0)?prices:null
 }
 function rsiMatch(now,prior,level,mode){
  if(!Number.isFinite(now)||!Number.isInteger(level)||level<1||level>99)return false
