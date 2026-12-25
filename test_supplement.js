@@ -26,3 +26,5 @@ scope.safeText=String
 const grid=scope.archiveGrid(sample)
 assert.match(grid,/data-index="2" aria-label="24800 CE 2026-12-21 375 minutes"/)
 assert.match(grid,/data-index="0" aria-label="25000 PE 2026-12-21 45 minutes"/)
+const boundRow=(n,t)=>{const r=[];r[3]=n;r[14]=t;return r}
+assert.deepEqual([...scope.gapBounds([boundRow(1,1),boundRow(20,50),boundRow(360,500),boundRow(4,null),boundRow(375,700),boundRow(20,10)])],[5,1,2,2,699,45])

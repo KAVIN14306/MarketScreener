@@ -156,8 +156,31 @@ function volumeBatch(host){
  const input=pane.querySelector('input'),filter=pane.querySelector('select'),[run,stop,csv]=pane.querySelectorAll('button'),status=pane.querySelector('[role=status]'),out=pane.lastElementChild
  const labels=['Stock','Bar start IST','Vol ×','Move','Volume','Average 21 bars']
  let generation=0,leaders=[],data=[],failed=[],total=0
+ const controls=document.createElement('div')
+ controls.className='row'
+ controls.innerHTML='<label><input type="checkbox"> Refresh every 5 min while visible</label><small></small><progress aria-label="Symbols checked" value="0" max="1"></progress>'
+ status.before(controls)
+ const auto=controls.querySelector('input'),clock=controls.querySelector('small'),meter=controls.querySelector('progress')
+ let timer,controller
+ function cancel(){
+  clearTimeout(timer)
+  controller?.abort()
+  clock.textContent=''
+ }
+ function schedule(){
+  clearTimeout(timer)
+  if(!auto.checked||run.disabled||!host.isConnected)return
+  clock.textContent='Next check '+new Date(Date.now()+300000).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'})+' IST'
+  timer=setTimeout(()=>{
+   if(!host.isConnected||!auto.checked)return
+   if(document.hidden||!pane.open||host.hidden){schedule();return}
+   run.click()
+  },300000)
+ }
+ auto.onchange=()=>{if(auto.checked)schedule();else{clearTimeout(timer);clock.textContent=''}}
  pane.oninput=e=>e.stopPropagation()
  function show(state){
+  meter.max=total||1;meter.value=data.length+failed.length
   const list=data.filter(r=>r[2]>=Number(filter.value)).sort((a,b)=>b[2]-a[2])
   out.innerHTML=list.length?dataTable(labels,prettyRows(list)):''
   csv.disabled=!list.length
@@ -166,28 +189,34 @@ function volumeBatch(host){
   status.textContent=(status.dataset.state||'Ready')+' · '+(data.length+failed.length)+' / '+total+' checked · '+list.length+' shown'+(failed.length?' · Unavailable '+failed.join(', '):'')
  }
  filter.onchange=()=>show()
- stop.onclick=()=>{generation++;run.disabled=false;stop.disabled=true;show('Stopped')}
+ stop.onclick=()=>{generation++;auto.checked=false;cancel();run.disabled=false;stop.disabled=true;show('Stopped')}
  run.onclick=async()=>{
+  cancel()
   const symbols=input.value.trim()?[...new Set(input.value.trim().toUpperCase().split(/[,\s]+/).filter(Boolean))]:leaders
   if(!symbols.length||symbols.length>20||symbols.some(s=>!/^[A-Z0-9&-]{1,25}$/.test(s))){
-   status.textContent='Choose 1–20 NSE symbols.';return
+   auto.checked=false;status.textContent='Choose 1–20 NSE symbols.';return
   }
   const id=++generation
   total=symbols.length;data=[];failed=[];run.disabled=true;stop.disabled=false;show('Scanning')
   for(const symbol of symbols){
    if(id!==generation||!host.isConnected)return
    let bar
-   try{bar=volumeBar((await api('/studio?frame=15&s='+encodeURIComponent(symbol))).rows)}catch{}
+   const current=controller=new AbortController()
+   const timeout=setTimeout(()=>current.abort(),60000)
+   try{
+    const response=await fetch('/studio?frame=15&s='+encodeURIComponent(symbol),{signal:current.signal,cache:'no-store'})
+    if(response.ok)bar=volumeBar((await response.json()).rows)
+   }catch{}finally{clearTimeout(timeout)}
    if(id!==generation||!host.isConnected)return
    if(bar)data.push([symbol,bar.date,bar.ratio,bar.move,bar.volume,bar.mean])
    else failed.push(symbol)
    show()
    if(symbol!==symbols.at(-1))await new Promise(resolve=>setTimeout(resolve,1100))
   }
-  run.disabled=false;stop.disabled=true;show('Finished')
+  run.disabled=false;stop.disabled=true;show('Finished');schedule()
  }
  return {reset(symbols){
-  generation++;leaders=symbols;run.disabled=false;stop.disabled=true
+  cancel();auto.checked=false;generation++;leaders=symbols;run.disabled=false;stop.disabled=true
   total=symbols.length;data=[];failed=[];show('Ready')
  }}
 }

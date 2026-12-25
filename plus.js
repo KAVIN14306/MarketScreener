@@ -634,6 +634,14 @@ function sessionSummary(rows){
  }
  return [...groups.values()]
 }
+function gapBounds(rows){
+ const short=rows.filter(r=>r[3]>0&&r[3]<375)
+ const known=short.filter(r=>Number.isInteger(r[14])&&r[14]>=r[3])
+ const capped=known.filter(r=>r[14]===r[3]).length
+ return [short.length,capped,known.length-capped,short.length-known.length,
+  known.reduce((n,r)=>n+Math.max(0,375-r[14]),0),
+  known.reduce((n,r)=>n+Math.min(375,r[14])-r[3],0)]
+}
 function recoveryPanel(panel,rows){
  const el=document.createElement('section')
  panel.prepend(el)
@@ -660,10 +668,20 @@ function recoveryPanel(panel,rows){
   checkTicks()
  }
  const summary=sessionSummary(rows)
+ const bounds=document.createElement('div')
+ $('coverageCards').after(bounds)
+ function showBounds(day){
+  const values=gapBounds(rows.filter(r=>!day||r[0]===day))
+  const labels=['Short sessions','At trade limit','Review possible','Unknown / conflict','Min idle minutes','Max extra minutes']
+  bounds.innerHTML='<h3>Recovery bounds · '+safeText(day||'All dates')+'</h3>'+pulseCards(labels.map((k,i)=>[k,values[i].toLocaleString('en-IN')]))+
+   '<p>Assumes each recorded bar represents at least one trade. Multiple trades may share a minute. The upper bound does not prove that any candles are missing. Unknown or conflicting counts are excluded from both bounds.</p>'
+ }
+ showBounds('')
  const cards=$('coverageCards')
  $('coverageCsv').onclick=()=>wideCSV('orbit-coverage',['Date','Contracts','Minutes','Complete','Partial','Absent','Short at execution limit'],summary)
  const choose=day=>{
   cards.dataset.day=day
+  showBounds(day)
   for(const b of cards.children)b.setAttribute('aria-pressed',String(b.dataset.date===day))
   $('afilter').onchange()
  }
