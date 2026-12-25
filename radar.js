@@ -40,6 +40,7 @@ async function radarPage(i){
  if(!box.isConnected)return
  const tests={
  'Breakout quality':r=>grade(r)!=null,'Volume spikes':()=>true,'Delivery %':r=>Number.isFinite(r[3]),'Above delivery average':r=>r[15]!=null&&r[3]>r[15],
+ 'Penny stocks':()=>true,
  'Breakdown':()=>true,
  'Momentum':()=>true,
  'Momentum acceleration':r=>r[6]>0&&r[7]>0&&r[6]*4>r[7]&&r[5]>1&&r[1]>=.9*r[17]&&r[17]>0,
@@ -60,6 +61,10 @@ async function radarPage(i){
  $('qualityDesk').before(volume)
  volume.innerHTML='<div class=row><select aria-label="Volume average" id=vPeriod><option value="21">Prior 21 sessions</option><option value="50">Prior 50 sessions</option></select><select id=vMove aria-label="Price direction"><option>All moves</option><option>Up</option><option>Down</option><option>Flat</option></select><button id=vExport>Export spikes</button></div><div class=row id=vBands></div><p>Daily NSE volume vs previous sessions. Direction uses the price change. Select a symbol for the latest completed 15-minute bar.</p><div id=vDetails role=status></div>'
  const batch=volumeBatch(volume)
+ const penny=document.createElement('div')
+ volume.before(penny)
+ penny.innerHTML='<div class=row><label>Price below ₹ <input id=pnPrice type=number min=0 step=0.01 value=20></label><label>Min 21-session avg shares <input id=pnShares type=number min=0 value=100000></label><label><input type=checkbox id=pnGood> Fundamentals only</label><button id=pnExport>Export matches</button></div><p id=pnStatus role=status></p><p>Fundamentals filter requires positive P/E up to 60, ROE ≥ 8%, debt/equity below 1 and positive annual sales and profit growth. Missing inputs are excluded. Low-priced shares may be illiquid.</p>'
+ let peData,pePending=false
  const falls=document.createElement('div')
  volume.before(falls)
  falls.innerHTML='<div class=row id=fallBands></div><div class=row><label><input type=checkbox id=fallBand> Also include lower-band closes</label><label><input type=checkbox id=fallPrice> Exclude below ₹20</label><label>Min shares <input type=number min=0 step=1 id=fallShares value=0 style="width:110px"></label><button id=fallSave>Save filters</button><button id=fallCsv>Export declines</button><small id=fallStatus role=status></small></div><p>Daily NSE closes · Volume multiple vs 50 previous sessions. Band labels require a broker lower limit from the same date. A close at the limit does not establish a locked order book. Counts include the price and volume filters but exclude extra band matches.</p>'
@@ -131,7 +136,9 @@ async function radarPage(i){
   momentum.hidden=!isMomentum
   const isFall=$('rdScan').value==='Breakdown'
   falls.hidden=!isFall
-  $('rdScan').parentElement.nextElementSibling.hidden=spikes||isDelivery||isRange||isRS||isMomentum||isFall
+  const isPenny=$('rdScan').value==='Penny stocks'
+  penny.hidden=!isPenny
+  $('rdScan').parentElement.nextElementSibling.hidden=spikes||isDelivery||isRange||isRS||isMomentum||isFall||isPenny
   request++
   const rows=[]
   for(const r of d.rows){
@@ -215,6 +222,35 @@ async function radarPage(i){
    })
    $('rdCount').textContent=list.length+' matches · page '+(offset/100+1)
    $('rdPrev').disabled=!offset;$('rdNext').disabled=offset+100>=list.length
+   return
+  }
+  if(isPenny){
+   if(!peData&&!pePending){
+    pePending=true
+    api('/research?s=PE').then(p=>{peData={date:p.data.date,map:radarMap(p.data.rows)}})
+     .catch(()=>{peData={date:'unavailable',map:{}}}).finally(()=>{
+      pePending=false
+      if(box.isConnected&&$('rdScan').value==='Penny stocks'){offset=0;draw()}
+     })
+   }
+   const limit=val('pnPrice'),min=val('pnShares'),strict=$('pnGood').checked
+   const eligible=rows.map(([s])=>daily[s]).filter(r=>r[1]>0&&r[1]<limit&&Number.isFinite(r[23])&&r[23]>=Math.max(0,min))
+   const list=eligible.map(r=>{
+    const s=r[0],f=a.rows[s]||[],pe=peData?.map[s]?.[1]
+    return [s,r[1],r[2],r[23],pe,f[1],f[3],f[4],f[5],r[13],r[9],f[0],pennyQuality(pe,f)]
+   }).sort((a,b)=>b[3]-a[3])
+   const good=list.filter(r=>r[12]==='Pass'),selected=strict?good:list
+   $('pnStatus').textContent='NSE P/E · '+(pePending?'loading…':peData?.date||'unavailable')+' · '+eligible.length+' price and volume matches · '+good.length+' pass · '+list.filter(r=>r[12]==='Incomplete').length+' incomplete'
+   const labels=['Stock','Close','Day %','Avg shares','P/E','ROE %','Debt/equity','Sales %','Profit %','Stage 2','RS','FY ended','Fundamentals']
+   $('pnExport').disabled=!selected.length||pePending
+   $('pnExport').onclick=()=>wideCSV('orbit-penny-'+d.date,labels,selected)
+   const page=selected.slice(offset,offset+100)
+   $('rdRows').innerHTML=dataTable(labels,prettyRows(page))
+   $('rdRows').querySelectorAll('tbody tr').forEach((tr,i)=>{
+    tr.cells[12].style.cssText='color:white;background:'+({Pass:'#087564',Incomplete:'#815320',Fail:'#744058'})[page[i][12]]
+   })
+   $('rdCount').textContent=selected.length+' matches · page '+(offset/100+1)
+   $('rdPrev').disabled=!offset;$('rdNext').disabled=offset+100>=selected.length
    return
   }
   if(isFall){
@@ -335,6 +371,11 @@ async function radarPage(i){
  box.oninput=()=>{offset=0;draw()}
  $('rdPrev').onclick=()=>{offset-=100;draw()};$('rdNext').onclick=()=>{offset+=100;draw()};draw()
  }catch{if(box.isConnected)head.textContent='Daily data unavailable. Reopen this page to retry.'}
+}
+function pennyQuality(pe,f){
+ const [,roe,,debt,sales,profit]=f
+ if(![pe,roe,debt,sales,profit].every(Number.isFinite))return 'Incomplete'
+ return pe>0&&pe<=60&&roe>=8&&debt>=0&&debt<1&&sales>0&&profit>0?'Pass':'Fail'
 }
 function lowerClose(row,quote,date){
  if(!quote||quoteDate(quote[10])!==date||!Number.isFinite(quote[14])||quote[14]<=0||!Number.isFinite(row[1]))return null

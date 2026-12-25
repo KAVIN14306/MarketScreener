@@ -78,3 +78,11 @@ assert.equal(ctx.lowerClose(r,quote,'2026-12-24'),'Away')
 quote[14]=0
 assert.equal(ctx.lowerClose(r,quote,'2026-12-24'),null)
 console.log('Lower limit dates and missing bands passed')
+const fy=['2025',8,null,0.9,2,1]
+assert.equal(ctx.pennyQuality(60,fy),'Pass')
+assert.equal(ctx.pennyQuality(null,fy),'Incomplete')
+assert.equal(ctx.pennyQuality(0,fy),'Fail')
+assert.equal(ctx.pennyQuality(12,[]),'Incomplete')
+fy[3]=1
+assert.equal(ctx.pennyQuality(12,fy),'Fail')
+console.log('Penny screen boundaries passed')
