@@ -406,6 +406,56 @@ async function radarPage(i){
   $('rdPrev').disabled=!offset;$('rdNext').disabled=offset+100>=rows.length
  }
  box.oninput=()=>{offset=0;draw()}
+ const shelf=document.createElement('details')
+ shelf.innerHTML='<summary>Saved radar filters</summary><div class=row><input maxlength=50 aria-label="Filter name" placeholder="Name this setup"><button>Save new</button><select aria-label="Saved setup" style="max-width:100%"></select><button>Apply</button><button>Remove</button></div><small role=status>Saved in this browser. Applying a setup uses the latest loaded NSE data.</small>'
+ box.prepend(shelf)
+ shelf.oninput=e=>e.stopPropagation()
+ const title=shelf.querySelector('input'),picker=shelf.querySelector('select'),notice=shelf.querySelector('small')
+ const [add,apply,remove]=shelf.querySelectorAll('button')
+ const key='orbit.radar.filters.v1'
+ const controls=[...box.querySelectorAll('input[id],select[id]')]
+ const capture=()=>Object.fromEntries(controls.filter(c=>!c.closest('[hidden]')).map(c=>[c.id,c.type==='checkbox'?c.checked:c.value]))
+ let saved=[]
+ function refreshShelf(index=0){
+  picker.replaceChildren(...saved.map((entry,i)=>new Option(entry.name+' · '+entry.values.rdScan,i)))
+  picker.selectedIndex=saved.length?index:-1
+  apply.disabled=remove.disabled=picker.disabled=!saved.length
+ }
+ function persist(next,index,msg){
+  try{
+   localStorage.setItem(key,JSON.stringify(next))
+   saved=next;refreshShelf(index);notice.textContent=msg
+  }catch{notice.textContent='Storage unavailable. Changes were not saved.'}
+ }
+ try{
+  const stored=JSON.parse(localStorage.getItem(key)||'[]')
+  if(Array.isArray(stored))saved=stored.filter(v=>typeof v?.name==='string'&&Object.hasOwn(tests,v.values?.rdScan))
+ }catch{notice.textContent='Could not read saved filters.'}
+ refreshShelf()
+ add.onclick=()=>{
+  const name=title.value.trim()
+  if(!name||saved.some(e=>e.name.toLowerCase()===name.toLowerCase())){
+   notice.textContent='Enter a unique filter name.';return
+  }
+  persist([...saved,{name,values:capture(),minimum,threshold}],saved.length,'Saved '+name)
+ }
+ apply.onclick=()=>{
+  const entry=saved[picker.selectedIndex]
+  if(!entry)return
+  for(const c of controls){
+   if(!Object.hasOwn(entry.values,c.id))continue
+   const value=entry.values[c.id]
+   if(c.type==='checkbox')c.checked=value===true
+   else if(c.tagName!=='SELECT'||[...c.options].some(o=>!o.disabled&&o.value===value))c.value=value
+  }
+  if(entry.values.rdScan==='Volume spikes'&&[1,2,3,4].includes(entry.minimum))minimum=entry.minimum
+  if(entry.values.rdScan==='Breakdown'&&[5,10,15,20].includes(entry.threshold))threshold=entry.threshold
+  offset=0;draw();notice.textContent='Applied '+entry.name+' · NSE '+d.date
+ }
+ remove.onclick=()=>{
+  const i=picker.selectedIndex
+  if(i>=0&&confirm('Remove saved filter “'+saved[i].name+'”?'))persist(saved.filter((_,j)=>j!==i),0,'Removed saved filter.')
+ }
  $('rdPrev').onclick=()=>{offset-=100;draw()};$('rdNext').onclick=()=>{offset+=100;draw()};draw()
  }catch{if(box.isConnected)head.textContent='Daily data unavailable. Reopen this page to retry.'}
 }
