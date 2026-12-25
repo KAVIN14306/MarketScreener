@@ -263,21 +263,48 @@ function notesDesk(head,box){
  }
  draw()
 }
-function goalPlan(){
- $('body').insertAdjacentHTML('beforeend','<section><h2>Goal planner</h2><div class=row>'+field('gpPrincipal','Lump sum ₹',100000)+field('gpGoal','Target ₹',2500000)+field('gpStep','Annual SIP increase %',5)+'</div><p>Uses monthly payment, rate and years above. Month-end contributions and a constant nominal rate compounded monthly. Illustration before taxes, fees and inflation.</p><div id=gpResult></div></section>')
- function draw(){
-  const rate=val('rate')/1200,yrs=val('yrs'),p=val('gpPrincipal'),step=val('gpStep')/100,monthly=val('amt'),goal=val('gpGoal')
-  if(!Number.isInteger(yrs)||yrs<1||yrs>60||rate<=-1||rate>1||step<0||step>1||Math.min(p,monthly,goal)<0)return $('gpResult').textContent='Check amounts and rate. Choose 1 to 60 years and a 0–100% annual increase.'
-  let principal=p,units=0,cash=p,rows=[]
-  for(let i=1;i<=yrs;i++){
-   const factor=(1+step)**(i-1)
-   for(let j=0;j<12;j++){principal*=1+rate;units=units*(1+rate)+factor;cash+=monthly*factor}
-   const total=principal+monthly*units
-   rows.push([i,...[monthly*factor,cash,principal,total,total-cash].map(money)])
-  }
-  $('gpResult').innerHTML='<p>Starting monthly SIP needed for target <b>₹'+money(Math.max(0,(goal-principal)/units))+'</b></p>'+dataTable(['Year','Monthly ₹','Total invested','Lump sum value','Combined value','Gain'],rows)
+function projectPlan(p,monthly,rate,yrs,step,goal,inflation,mode){
+ if(![p,monthly,rate,yrs,step,goal,inflation].every(Number.isFinite)||!Number.isInteger(yrs)||yrs<1||yrs>60||rate<=-1||rate>1||step<0||step>1||inflation<0||inflation>1||Math.min(p,monthly,goal)<0)return
+ if(mode==='Monthly SIP')p=0
+ if(mode==='Lump sum')monthly=0
+ const years=[]
+ let principal=p,units=0
+ for(let i=1;i<=yrs;i++){
+  const factor=(1+step)**(i-1)
+  for(let j=0;j<12;j++){principal*=1+rate;units=units*(1+rate)+factor}
+  years.push({i,principal,units,factor})
  }
- $('body').addEventListener('input',function update(){if($('gpResult'))draw();else $('body').removeEventListener('input',update)},{once:false})
+ const needed=Math.max(0,(goal-principal)/units)
+ if(mode==='Reach a goal')monthly=needed
+ let cash=p
+ const rows=years.map(({i,principal,units,factor})=>{
+  cash+=12*monthly*factor
+  const total=principal+monthly*units
+  return [i,monthly*factor,cash,principal,total,total-cash,total/(1+inflation)**i]
+ })
+ if(rows.every(row=>row.every(Number.isFinite)))return {rows,needed,p}
+}
+function goalPlan(){
+ const modes=['Combined','Monthly SIP','Reach a goal','Lump sum']
+ $('body').insertAdjacentHTML('beforeend','<section><div class=row><h2>Goal planner</h2><select id=gpMode aria-label="Plan type">'+modes.map(m=>'<option>'+m+'</option>').join('')+'</select><button id=gpExport>Export years</button></div><div class=row>'+field('gpPrincipal','Lump sum ₹',100000)+field('gpGoal','Target at maturity ₹',2500000)+field('gpStep','Annual SIP increase %',5)+field('gpInflation','Annual inflation %',0)+'</div><p>Uses the rate and years above. Month-end payments, monthly compounding and annual SIP increases. Illustrative amounts before taxes and fees. Returns can vary.</p><div id=gpResult></div></section>')
+ function draw(){
+  const mode=$('gpMode').value
+  $('gpPrincipal').disabled=mode==='Monthly SIP'
+  $('gpStep').disabled=mode==='Lump sum'
+  $('gpGoal').disabled=mode==='Lump sum'
+  const plan=projectPlan(val('gpPrincipal'),val('amt'),val('rate')/1200,val('yrs'),val('gpStep')/100,val('gpGoal'),val('gpInflation')/100,mode)
+  $('gpExport').disabled=!plan
+  if(!plan)return $('gpResult').textContent='Check amounts and rate. Choose 1–60 years and 0–100% increases and inflation.'
+  const {rows,needed,p}=plan,last=rows.at(-1)
+  const head=['Year','Monthly ₹','Invested ₹','Lump sum value ₹','Projected ₹','Gain ₹','Today’s ₹']
+  $('gpExport').onclick=()=>wideCSV('orbit-plan',head,rows.map(row=>row.map(x=>+x.toFixed(2))))
+  const peak=Math.max(1,...rows.flatMap(r=>[r[2],r[4]]),p)
+  const line=(k,color)=>'<polyline stroke="'+color+'" stroke-width="3" fill="none" points="8,'+(166-152*p/peak)+' '+rows.map(r=>(8+604*r[0]/rows.length)+','+(166-152*r[k]/peak)).join(' ')+'"/>'
+  $('gpResult').innerHTML=(mode==='Lump sum'?'': '<p>Starting monthly SIP needed for target <b>₹'+money(needed)+'</b></p>')+
+   pulseCards([['Invested','₹'+money(last[2])],['Projected','₹'+money(last[4])],['Gain','₹'+money(last[5])],['Value / invested',last[2]?(last[4]/last[2]).toFixed(2)+'×':'—'],['Today’s value','₹'+money(last[6])]])+
+   '<div style="background:#102237;color:#daeafb;border-radius:14px;padding:14px;margin:12px 0"><span style="color:#5ce5c1">● Projected</span>　<span style="color:#ffcb71">● Invested</span><svg role="img" aria-label="Growth by year, values in table below" viewBox="0 0 620 174" style="display:block;width:100%;max-height:245px"><path d="M8 14H612M8 90H612M8 166H612" stroke="#34516c"/>'+line(2,'#ffcb71')+line(4,'#5ce5c1')+'</svg><div style="display:flex;justify-content:space-between"><span>Start</span><span>Year '+rows.length+'</span></div></div>'+dataTable(head,rows.map(r=>[r[0],...r.slice(1).map(money)]))
+ }
+ for(const id of ['gpMode','gpPrincipal','gpGoal','gpStep','gpInflation','amt','rate','yrs'])$(id).addEventListener('input',draw)
  draw()
 }
 function oiHistory(s,c){
