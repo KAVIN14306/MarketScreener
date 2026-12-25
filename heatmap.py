@@ -83,6 +83,9 @@ def financial_snapshot():
                 if kind=='stock':raw[s]=values[5:]
             if len(rows)<1000:raise ValueError()
             data=dict(version=2,rows=rows,basis=financial_basis(raw),retrieved=dt.datetime.now(zone).isoformat(timespec='minutes'))
+            review=cache/'earnings_review.json'
+            if review.exists():
+                data['earningsReview']=json.loads(review.read_bytes())
             save(path.name,data)
             return data
         except (requests.RequestException,KeyError,TypeError,ValueError):

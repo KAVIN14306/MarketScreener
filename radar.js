@@ -67,7 +67,7 @@ async function radarPage(i){
  let peData,pePending=false
  let reference
  penny.insertAdjacentHTML('beforeend','<select id=pnReview aria-label="Financial review"><option>All outcomes</option><option>Incomplete ratios</option><option>Returned to profit</option><option>Loss narrowed</option><option>Loss widened</option><option>Needs more data</option></select><p id=pnReviewNote></p>')
- penny.insertAdjacentHTML('beforeend','<label><input id=pnRef type=checkbox checked> Supplement missing ratios from TradingView</label><p id=pnSource></p>')
+ penny.insertAdjacentHTML('beforeend','<label><input id=pnRef type=checkbox checked> Include TradingView, Screener.in and company filings</label><p id=pnSource></p>')
  const falls=document.createElement('div')
  volume.before(falls)
  falls.innerHTML='<div class=row id=fallBands></div><div class=row><label><input type=checkbox id=fallBand> Also include lower-band closes</label><label><input type=checkbox id=fallPrice> Exclude below ₹20</label><label>Min shares <input type=number min=0 step=1 id=fallShares value=0 style="width:110px"></label><button id=fallSave>Save filters</button><button id=fallCsv>Export declines</button><small id=fallStatus role=status></small></div><p>Daily NSE closes · Volume multiple vs 50 previous sessions. Band labels require a broker lower limit from the same date. A close at the limit does not establish a locked order book. Counts include the price and volume filters but exclude extra band matches.</p>'
@@ -245,18 +245,22 @@ async function radarPage(i){
    const stocks=eligible.filter(r=>reference?.rows?.[r[0]]?.[0]!=='fund')
    const list=stocks.map(r=>{
     const s=r[0],ref=reference?.rows?.[s]
-    const {f,pe,used,missing}=fillFinancials(a.rows[s]||[],peData?.map[s]?.[1],$('pnRef').checked?ref:null)
-    const basis=$('pnRef').checked?reference?.basis?.[s]:null
-    return [s,r[1],r[2],r[23],pe,f[1],f[3],f[4],f[5],r[13],r[9],f[0],pennyQuality(pe,f),used.join(' '),missing.join(' '),...financialReview(missing,basis),...fyContext(r[1],basis)]
+    const original=a.rows[s]||[],base=peData?.map[s]?.[1],on=$('pnRef').checked
+    const extra=on?reference?.earningsReview?.[s]:null
+    const basis=on?reference?.basis?.[s]:null
+    const merged=fillFinancials(original,base,on?ref:null)
+    const {f,pe,used,missing,context,source}=applyEarnings(s,r[1],d.date,merged,basis,extra)
+    return [s,r[1],r[2],r[23],pe,f[1],f[3],f[4],f[5],r[13],r[9],f[0],pennyQuality(pe,f),used.join(' '),missing.join(' '),...financialReview(missing,context),...fyContext(r[1],context),extra?.eps,extra?.period,extra?.quarter,source,extra?.checked]
    }).sort((a,b)=>b[3]-a[3])
    const good=list.filter(r=>r[12]==='Pass'),review=$('pnReview')
    const selected=(strict?good:list).filter(r=>!review.selectedIndex||(review.selectedIndex===1?r[12]==='Incomplete':review.selectedIndex===5?!!r[18]:r[15]===review.value))
    $('pnReviewNote').textContent=list.filter(r=>r[15]==='Returned to profit').length+' returned to profit · '+list.filter(r=>r[18]).length+' need more data. Profit changes use annual net income in ₹ crore. EPS uses TradingView. Equity uses annual statements first, then TradingView. Clear Fundamentals only to inspect incomplete records.'
    $('pnStatus').textContent='NSE P/E · '+(pePending?'loading…':peData?.date||'unavailable')+' · '+eligible.length+' price and volume matches · '+good.length+' pass · '+list.filter(r=>r[12]==='Incomplete').length+' incomplete'
-   $('pnSource').textContent=(eligible.length-stocks.length)+' funds excluded · '+list.filter(r=>r[13]).length+' supplemented · TradingView '+(reference?.stale?'stale ':'')+(reference?.retrieved||'unavailable')+'. TTM P/E and latest FY ratios may differ in period or definition from primary data.'
+   $('pnSource').textContent=(eligible.length-stocks.length)+' funds excluded · '+list.filter(r=>r[13]||r[28]).length+' supplemented · TradingView '+(reference?.stale?'stale ':'')+(reference?.retrieved||'unavailable')+'. TTM P/E and latest FY ratios may differ in period or definition from primary data.'
    const labels=['Stock','Close','Day %','Avg shares','P/E','ROE %','Debt/equity','Sales %','Profit %','Stage 2','RS','Primary FY','Fundamentals','TradingView fields','Missing']
    labels.push('Annual outcome','Profit change ₹ cr','Ratio limits','Unresolved','Basis FY')
    labels.push('FY income ₹ cr','FY income source','FY sales ₹ cr','TV FY EPS','Close / FY EPS')
+   labels.push('Screener.in EPS','EPS basis','Last reported quarter','Additional source fields','Source checked')
    if(review.selectedIndex===5){
     $('pnReviewNote').textContent='Annual context only. TradingView FY EPS can cover a different period from the primary filing. Annual ratios do not replace trailing P/E.'
    }
@@ -267,6 +271,14 @@ async function radarPage(i){
    $('rdRows').querySelectorAll('tbody tr').forEach((tr,i)=>{
     tr.cells[12].style.cssText='color:white;background:'+({Pass:'#087564',Incomplete:'#815320',Fail:'#744058'})[page[i][12]]
     if(page[i][15])tr.cells[0].append(document.createElement('br'),document.createTextNode(page[i][15]))
+    if(Number.isFinite(page[i][25])){
+     const link=document.createElement('a')
+     link.href='https://www.screener.in/company/'+encodeURIComponent(page[i][0])+'/'
+     link.target='_blank';link.rel='noopener noreferrer'
+     link.textContent=page[i][26]+' EPS ₹'+page[i][25]
+     link.style.cssText='display:block;color:inherit;text-decoration:underline'
+     tr.cells[0].append(link)
+    }
     if(review.selectedIndex===5&&Number.isFinite(page[i][20])){
      const badge=document.createElement('div')
      badge.style.color=page[i][20]<0?'#ee7184':'#12b492'
@@ -396,6 +408,25 @@ async function radarPage(i){
  box.oninput=()=>{offset=0;draw()}
  $('rdPrev').onclick=()=>{offset-=100;draw()};$('rdNext').onclick=()=>{offset+=100;draw()};draw()
  }catch{if(box.isConnected)head.textContent='Daily data unavailable. Reopen this page to retry.'}
+}
+function applyEarnings(symbol,price,date,merged,basis,extra){
+ const context=basis?.slice(),sources=[]
+ const f=merged.f.slice()
+ let pe=merged.pe
+ const age=(Date.parse(extra?.checked)-Date.parse(date))/86400000
+ if(extra?.period==='TTM'&&extra.eps>0&&extra.pe>0&&price>0&&Math.abs(age)<=7&&
+    !Number.isFinite(pe)&&Math.abs(price/extra.eps-extra.pe)<0.015){
+  pe=extra.pe;sources.push('Screener.in PE')
+ }
+ // FEL audited consolidated results, year ended March 2022, rows 1 and 11(a).
+ // https://felindia.in/Announcements/2022/Outcome_Board_Meeting_Result_March_2022_14_Sep_2022.pdf
+ if(symbol==='FEL'&&f[0]==='2022-03-31'&&context?.[3]===-28774300000&&context[10]===21933700000){
+  context[2]??=-11217900000;context[4]??=14221400000
+  f[4]??=100*(context[10]/context[4]-1)
+  sources.push('FEL FY21 sales and owner loss')
+ }
+ const missing=merged.missing.filter(k=>!(k==='PE'&&Number.isFinite(pe)||k==='Sales'&&Number.isFinite(f[4])))
+ return {...merged,f,pe,missing,context,source:sources.join(' · ')}
 }
 function fyContext(price,basis){
  const income=basis?.[3]??basis?.[9],eps=basis?.[8],sales=basis?.[10]

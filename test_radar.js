@@ -105,3 +105,12 @@ fiscal[3]=null;fiscal[8]=-1
 assert.deepEqual([...ctx.fyContext(20,fiscal)],[3,'TradingView',5,-1,null])
 assert.equal(ctx.fyContext(20,null)[4],null)
 console.log('Annual context tests passed')
+const extra={period:'TTM',pe:.81,eps:2.08,checked:'2026-12-25'}
+const patch=(date,px)=>ctx.applyEarnings('GRADIENTE',px,date,ctx.fillFinancials([],null,null),null,extra)
+assert.equal(patch('2026-12-24',1.69).pe,.81)
+assert.equal(patch('2026-12-24',2.2).pe,null)
+assert.equal(patch('2027-01-30',1.69).pe,null)
+const basisF=[];basisF[3]=-28774300000;basisF[10]=21933700000
+const fel=ctx.applyEarnings('FEL',1,'2026-12-24',ctx.fillFinancials(['2022-03-31'],null,null),basisF,null)
+assert.equal(fel.f[4].toFixed(2),'54.23')
+assert.equal(basisF[2],undefined)
