@@ -29,3 +29,10 @@ assert.equal(ctx.volumeBar(bars,time).date,'2026-12-21 14:30')
 assert.equal(ctx.volumeBar(bars.slice(1),time),null)
 bars[0][5]=null
 assert.equal(ctx.volumeBar(bars,time),null)
+const delivery=[...r]
+delivery[3]=60;delivery[15]=40
+assert.deepEqual([...ctx.deliveryRow(delivery)],['TEST',60,40,20,5,1.5,110,2000,100])
+delivery[15]=0
+assert.equal(ctx.deliveryRow(delivery)[5],null)
+delivery[15]=null
+assert.equal(ctx.deliveryRow(delivery)[3],null)
