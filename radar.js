@@ -40,6 +40,7 @@ async function radarPage(i){
  if(!box.isConnected)return
  const tests={
  'Breakout quality':r=>grade(r)!=null,'Volume spikes':()=>true,'Delivery %':r=>Number.isFinite(r[3]),'Above delivery average':r=>r[15]!=null&&r[3]>r[15],
+ 'Momentum':()=>true,
  'Momentum acceleration':r=>r[6]>0&&r[7]>0&&r[6]*4>r[7]&&r[5]>1&&r[1]>=.9*r[17]&&r[17]>0,
  'Trend template':r=>r[13]==='Yes'&&r[18]>0&&r[1]>=1.3*r[18]&&r[1]>=.75*r[17]&&r[9]>=70,
  'Darvas-style breakout':r=>r[11]==='Breakout'&&r[5]>=1.5&&r[13]==='Yes',
@@ -63,6 +64,10 @@ async function radarPage(i){
  rsi.innerHTML='<div class=row><select id=rsMode aria-label="RSI condition"><option>Below</option><option>Breaking below</option><option>Crossing up</option><option>Above</option></select><label>RSI level <input id=rsLevel type=number min=1 max=99 value=30 style="width:75px"></label><button id=rsExport>Export RSI</button></div><div class=row id=rsBands></div><p id=rsInfo role=status></p>'
  let priorRS=null,loadingRS=false
  let historyPromise
+ const momentum=document.createElement('div')
+ volume.before(momentum)
+ momentum.innerHTML='<div class=row><select id=moPreset aria-label="Momentum preset"><option>All stocks</option><option>Within 5% of high</option><option>Volume ≥ 2×</option><option>RSI 60–80</option><option>Positive 1M and 3M</option><option>Accelerating</option></select><select id=moSort aria-label="Momentum sort"><option>Orbit score</option><option>1M return</option><option>3M return</option><option>6M return</option></select><button id=moCsv>Export momentum</button></div><p>Orbit score · NSE percentile ranks weighted 30% each for 1M and 3M returns, 20% for 6M, 10% for volume vs 50 sessions and 10% for acceleration (3 × 1M minus 3M). Missing inputs leave the score blank. Returns use 21, 63 and 126 sessions.</p>'
+ let ranked
  const previousDate=d.dates?.filter(x=>x<d.date).sort().at(-1)
  $('rsBands').onclick=e=>{
   const b=e.target.closest('button')
@@ -98,7 +103,9 @@ async function radarPage(i){
   range.hidden=!isRange
   const isRS=$('rdScan').value==='RSI 14'
   rsi.hidden=!isRS
-  $('rdScan').parentElement.nextElementSibling.hidden=spikes||isDelivery||isRange||isRS
+  const isMomentum=$('rdScan').value==='Momentum'
+  momentum.hidden=!isMomentum
+  $('rdScan').parentElement.nextElementSibling.hidden=spikes||isDelivery||isRange||isRS||isMomentum
   request++
   const rows=[]
   for(const r of d.rows){
@@ -114,7 +121,8 @@ async function radarPage(i){
    }
    rows.push([r[0],grade(r),r[1],r[2],r[9],r[5],r[3],r[15],r[13],r[12],r[19],r[20],f[1],f[4],f[5]])
   }
-  if(isRS){
+  if(isRS||isMomentum){
+   if(isRS){
    if(previousDate&&!priorRS&&!loadingRS){
     loadingRS=true
     api('/desk?s=equity:'+previousDate).then(prev=>{
@@ -125,17 +133,30 @@ async function radarPage(i){
      if(box.isConnected&&$('rdScan').value==='RSI 14'){offset=0;draw()}
     })
    }
+   }
    const mode=$('rsMode').selectedIndex,level=Number($('rsLevel').value)
    const all=rows.map(([s])=>{
     const r=daily[s],old=priorRS?.[s]?.[10]
     return [s,r[10],old??null,Number.isFinite(old)?+(r[10]-old).toFixed(1):null,r[1],r[2],r[5],r[9],r[13],r[8]]
    })
    const matches=n=>all.filter(r=>rsiMatch(r[1],r[2],n,mode))
-   const list=matches(level).sort((a,b)=>mode<2?a[1]-b[1]:b[1]-a[1])
+   let list=matches(level).sort((a,b)=>mode<2?a[1]-b[1]:b[1]-a[1])
    $('rsBands').innerHTML=[20,30,40,50,60,70,80].map(n=>'<button style="flex:1;min-width:78px;background:'+(level===n?'#117660':'#20354c')+';color:white" aria-pressed="'+(level===n)+'" value="'+n+'">'+n+' · '+matches(n).length+'</button>').join('')
    const ready=priorRS&&Object.keys(priorRS).length>0
    $('rsInfo').textContent=(!Number.isInteger(level)||level<1||level>99?'Enter a whole level from 1 to 99. ':loadingRS?'Loading previous session… ':ready?'Previous close '+previousDate+' · ':'Prior session unavailable. Crossings disabled. ')+'RSI uses 14 simple daily changes. Volume multiples use 50 sessions.'
-   const labels=['Symbol','RSI 14','Prior RSI','Change','Close','Day %','Volume ×','RS','Stage 2','63 bars %']
+   let labels=['Symbol','RSI 14','Prior RSI','Change','Close','Day %','Volume ×','RS','Stage 2','63 bars %']
+   if(isMomentum){
+    ranked??=momentumRanks(d.rows)
+    const preset=$('moPreset').selectedIndex,key=[1,2,3,5][$('moSort').selectedIndex]
+    labels=['Symbol','Orbit / 100','1M %','3M %','Close','6M %','Below high %','RSI','Volume ×','Acceleration']
+    list=rows.map(([s])=>{
+     const r=daily[s]
+     return [s,ranked.get(s)??null,r[7],r[8],r[1],r[22],rangePosition(r)?.[4]??null,r[10],r[5],Number.isFinite(r[7])&&Number.isFinite(r[8])?+(3*r[7]-r[8]).toFixed(2):null]
+    }).filter(r=>[true,r[6]!=null&&r[6]<=5,r[8]>=2,r[7]>=60&&r[7]<=80,r[2]>0&&r[3]>0,r[9]>0&&r[2]>0][preset])
+     .sort((a,b)=>(b[key]??-Infinity)-(a[key]??-Infinity)||a[0].localeCompare(b[0]))
+    $('moCsv').disabled=!list.length
+    $('moCsv').onclick=()=>wideCSV('orbit-momentum-'+d.date,labels,list)
+   }
    const dates=d.dates.filter(x=>x<=d.date).sort()
    historyPromise??=Promise.all([0,15,30,45,60].map(async back=>{
     const end=dates.at(-1-back)
@@ -164,7 +185,7 @@ async function radarPage(i){
    })
    $('rdRows').querySelectorAll('tbody tr').forEach((tr,i)=>{
     const n=page[i][1]
-    tr.cells[1].style.background='linear-gradient(90deg,'+(n<30?'#e8963d66':n>70?'#15b29366':'#5881e366')+' '+n+'%,transparent 0)'
+    if(n!=null)tr.cells[1].style.background='linear-gradient(90deg,'+(n<30?'#e8963d66':n>70?'#15b29366':'#5881e366')+' '+n+'%,transparent 0)'
    })
    $('rdCount').textContent=list.length+' matches · page '+(offset/100+1)
    $('rdPrev').disabled=!offset;$('rdNext').disabled=offset+100>=list.length
@@ -269,6 +290,22 @@ async function radarPage(i){
  box.oninput=()=>{offset=0;draw()}
  $('rdPrev').onclick=()=>{offset-=100;draw()};$('rdNext').onclick=()=>{offset+=100;draw()};draw()
  }catch{if(box.isConnected)head.textContent='Daily data unavailable. Reopen this page to retry.'}
+}
+function momentumRanks(rows){
+ const data=rows.filter(r=>[7,8,22,5].every(k=>Number.isFinite(r[k]))).map(r=>[r[0],r[7],r[8],r[22],r[5],3*r[7]-r[8]])
+ const scores=new Map()
+ if(data.length<2)return scores
+ const ranks=[30,30,20,10,10].map((weight,i)=>{
+  const sorted=data.map(r=>r[i+1]).sort((a,b)=>a-b),map=new Map()
+  for(let start=0,end;start<sorted.length;start=end){
+   end=start+1
+   while(end<sorted.length&&sorted[end]===sorted[start])end++
+   map.set(sorted[start],weight*(start+end-1)/(2*(sorted.length-1)))
+  }
+  return map
+ })
+ for(const r of data)scores.set(r[0],+ranks.reduce((v,m,i)=>v+m.get(r[i+1]),0).toFixed(1))
+ return scores
 }
 function recentCloses(parts,symbol,close){
  if(parts?.length!==5)return null
