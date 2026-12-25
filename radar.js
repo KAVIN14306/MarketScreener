@@ -4,10 +4,14 @@ function directoryData(){
 }
 const radarMap=rows=>Object.fromEntries(rows.map(r=>[r[0],r]))
 const prettyRows=rows=>rows.map(r=>r.map(v=>typeof v==='number'?num(v):v))
-function grade(r){
+function breakoutDetails(r){
  if(!r[16]||r[1]<r[16]*.97||r[9]==null||r[5]==null)return null
- return Math.round(30*r[9]/100+25*Math.min(1,r[5]/2)+20*(r[13]==='Yes')+15*(r[1]>r[16])+10*(r[19]>r[20]?(r[1]-r[20])/(r[19]-r[20]):0))
+ const confirmed=r[1]>r[16]
+ const parts={RS:30*r[9]/100,Volume:25*Math.min(1,r[5]/2),Trend:20*(r[13]==='Yes'),Breakout:15*confirmed,Close:10*(r[19]>r[20]?(r[1]-r[20])/(r[19]-r[20]):0)}
+ const score=Math.round(Object.values(parts).reduce((a,b)=>a+b,0))
+ return {score,band:score>=75?'A':score>=55?'B':'C',status:confirmed?'Confirmed':'Near pivot',distance:100*(r[1]/r[16]-1),parts}
 }
+function grade(r){return breakoutDetails(r)?.score??null}
 async function radarPage(i){
  $('body').innerHTML='<section class=hero id=rdHead>Loading market data…</section><div id=rdMain></div>'
  const box=$('rdMain'),head=$('rdHead')
@@ -32,7 +36,7 @@ async function radarPage(i){
   fill('rdNews','/report?s=Announcements',x=>dataTable(['Date','Symbol','Subject'],x.rows.slice(0,10).map(r=>r.slice(0,3))))
   return
  }
- const a=await api('/annual')
+ const a=await api('/annual').catch(()=>({rows:{},missing:true}))
  if(!box.isConnected)return
  const tests={
  'Breakout quality':r=>grade(r)!=null,'Above delivery average':r=>r[15]!=null&&r[3]>r[15],
@@ -45,6 +49,8 @@ async function radarPage(i){
  'All symbols':()=>true
  }
  box.innerHTML='<section><div class=row><select id=rdScan>'+Object.keys(tests).map(n=>'<option>'+n+'</option>').join('')+'</select><input id=rdQuery placeholder="Symbol">'+field('rdRS','Min RS')+field('rdROE','Min ROE %')+field('rdVol','Min volume ×')+field('rdSales','Min sales growth %')+'</div><p>Orbit quality score for stocks at or above 97% of the prior 55-bar high. RS contributes 30 points, volume 25, trend 20, breakout 15 and close location 10. Presets are approximate. Reference high and low use the signal candle. Annual data is latest available.</p><div class=row><b id=rdCount></b><button id=rdPrev>Previous</button><button id=rdNext>Next</button></div><div id=rdRows></div></section>'
+ if(a.missing)head.append(' · Annual data unavailable. Fundamental filters may return no results.')
+ $('rdCount').parentElement.insertAdjacentHTML('beforebegin','<div id=qualityDesk><div class=row id=qualityTotals></div><div class=row><select id=qGrade aria-label="Quality grade"><option>All grades</option><option>A</option><option>B</option><option>C</option></select><select id=qStatus aria-label="Pivot status"><option>All setups</option><option>Confirmed</option><option>Near pivot</option></select><select id=qOrder aria-label="Sort breakouts"><option>Highest score</option><option>Closest to pivot</option><option>Highest volume ratio</option><option>Strongest RS</option></select><button id=qCsv>Export filtered CSV</button></div><p>A ≥ 75 · B 55–74 · C below 55. Confirmed means a close above the reference high. Select a symbol for its score breakdown.</p><div id=qDetail></div></div>')
  let offset=0
  function draw(){
   const rows=[]
@@ -53,6 +59,35 @@ async function radarPage(i){
    if(!r[0].includes($('rdQuery').value.toUpperCase())||!tests[$('rdScan').value](r,f))continue
    if([['rdRS',r[9]],['rdROE',f[1]],['rdVol',r[5]],['rdSales',f[4]]].some(([id,v])=>$(id).value!==''&&(v==null||v<val(id))))continue
    rows.push([r[0],grade(r),r[1],r[2],r[9],r[5],r[3],r[15],r[13],r[12],r[19],r[20],f[1],f[4],f[5]])
+  }
+  const quality=$('rdScan').value==='Breakout quality'
+  $('qualityDesk').hidden=!quality
+  if(quality){
+   const items=rows.map(row=>({...breakoutDetails(daily[row[0]]),row}))
+   const counts=['A','B','C'].map(b=>['Grade '+b,items.filter(x=>x.band===b).length])
+   $('qualityTotals').innerHTML=pulseCards([...counts,['Confirmed',items.filter(x=>x.status==='Confirmed').length],['Near pivot',items.filter(x=>x.status==='Near pivot').length]])
+   const chosen=items.filter(x=>(!$('qGrade').selectedIndex||x.band===$('qGrade').value)&&(!$('qStatus').selectedIndex||x.status===$('qStatus').value))
+   const key=x=>[x.score,-Math.abs(x.distance),x.row[5],x.row[4]][$('qOrder').selectedIndex]
+   chosen.sort((x,y)=>key(y)-key(x)||y.score-x.score||y.row[4]-x.row[4])
+   const labels=['Symbol','Grade','Score','Status','Pivot','Distance %','Close','RS','Vol ×','Stage 2','Day %','Delivery %','20D avg','Candle','Bar high','Bar low','ROE %','Sales %','Profit %']
+   const output=chosen.map(x=>[x.row[0],x.band,x.score,x.status,daily[x.row[0]][16],+x.distance.toFixed(2),x.row[2],x.row[4],x.row[5],x.row[8],x.row[3],x.row[6],x.row[7],...x.row.slice(9)])
+   $('qCsv').disabled=!output.length
+   $('qCsv').onclick=()=>wideCSV('orbit-breakouts-'+d.date,labels,output)
+   const page=chosen.slice(offset,offset+100)
+   $('rdRows').innerHTML=dataTable(labels,prettyRows(output.slice(offset,offset+100)))
+   const detail=x=>{
+    $('qDetail').innerHTML=x?'<div style="padding:14px;background:#112640;color:#edf6ff;border-radius:12px;margin:10px 0"><strong>'+safeText(x.row[0])+' · '+x.band+' · '+x.score+'/100</strong> '+(x.row[5]<1?' · Below average volume':'')+'<div class=row>'+Object.entries(x.parts).map(([k,v],i)=>'<label style="flex:1;min-width:105px">'+k+' '+(+v.toFixed(1))+'<progress style="display:block;width:100%;accent-color:#43d6bf" value="'+v+'" max="'+[30,25,20,15,10][i]+'"></progress></label>').join('')+'</div></div>':'No setups match these filters.'
+   }
+   detail(page[0])
+   $('rdRows').querySelectorAll('tbody tr').forEach((tr,i)=>{
+    const b=document.createElement('button')
+    b.textContent=page[i].row[0];b.onclick=()=>detail(page[i])
+    tr.cells[0].replaceChildren(b)
+    tr.cells[1].style.cssText='font-weight:bold;color:white;background:'+({A:'#087564',B:'#375891',C:'#83511e'})[page[i].band]
+   })
+   $('rdCount').textContent=chosen.length+' matches · page '+(offset/100+1)
+   $('rdPrev').disabled=!offset;$('rdNext').disabled=offset+100>=chosen.length
+   return
   }
   rows.sort((a,b)=>(b[1]??-1)-(a[1]??-1)||b[4]-a[4])
   $('rdRows').innerHTML=dataTable(['Symbol','Quality','Price','Day %','RS','Vol ×','Delivery %','20D avg','Stage 2','Candle','Bar high','Bar low','ROE %','Sales %','Profit %'],prettyRows(rows.slice(offset,offset+100)))

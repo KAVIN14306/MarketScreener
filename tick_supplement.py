@@ -95,5 +95,5 @@ if __name__=='__main__':
                 previous=current
             except (OSError,ValueError,zlib.error) as e:print(type(e).__name__,flush=True)
         if '--watch' not in sys.argv:break
-        if time.monotonic()-changed>3600:break
+        if time.monotonic()-changed>3600 and '--persistent' not in sys.argv:break
         time.sleep(180)

@@ -82,8 +82,23 @@ def resume(day):
     print(day,'complete',n,flush=True)
 
 def worker(day):
-    try:resume(day)
-    except Exception as e:print(day,type(e).__name__,str(e)[:85],flush=True)
+    try:
+        resume(day)
+        return True
+    except requests.RequestException as e:
+        print(day,type(e).__name__,flush=True)
+        return False
+    except Exception as e:
+        print(day,type(e).__name__,str(e)[:85],flush=True)
+        return True
 if __name__=='__main__':
+    days=['2026-12-'+str(i) for i in (21,22,18,17,16)]
+    delay=60
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
-        list(pool.map(worker,['2026-12-'+str(i) for i in (21,22,18,17,16)]))
+        while days:
+            results=list(pool.map(worker,days))
+            days=[day for day,ok in zip(days,results) if not ok]
+            if days:
+                print('Network unavailable. Retrying',days,'in',delay,'seconds',flush=True)
+                time.sleep(delay)
+                delay=min(900,delay*2)
