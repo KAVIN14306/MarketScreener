@@ -46,6 +46,7 @@ async function radarPage(i){
  'Growth + strength':(r,f)=>f[4]>=20&&f[5]>=25&&f[1]>=15&&r[9]>=80,
  'Liquid penny':(r,f)=>r[1]<50&&r[4]>=100000&&f[1]>0&&f[3]!=null&&f[3]<=1,
  'Stage + candle':r=>r[13]==='Yes'&&(r[12]==='Hammer'||r[11]==='Breakout'),
+ '52-week range':r=>rangePosition(r)!=null,
  'All symbols':()=>true
  }
  box.innerHTML='<section><div class=row><select id=rdScan>'+Object.keys(tests).map(n=>'<option>'+n+'</option>').join('')+'</select><input id=rdQuery placeholder="Symbol">'+field('rdRS','Min RS')+field('rdROE','Min ROE %')+field('rdVol','Min volume ×')+field('rdSales','Min sales growth %')+'</div><p>Orbit quality score for stocks at or above 97% of the prior 55-bar high. RS contributes 30 points, volume 25, trend 20, breakout 15 and close location 10. Presets are approximate. Reference high and low use the signal candle. Annual data is latest available.</p><div class=row><b id=rdCount></b><button id=rdPrev>Previous</button><button id=rdNext>Next</button></div><div id=rdRows></div></section>'
@@ -56,6 +57,9 @@ async function radarPage(i){
  $('qualityDesk').before(volume)
  volume.innerHTML='<div class=row><select aria-label="Volume average" id=vPeriod><option value="21">Prior 21 sessions</option><option value="50">Prior 50 sessions</option></select><select id=vMove aria-label="Price direction"><option>All moves</option><option>Up</option><option>Down</option><option>Flat</option></select><button id=vExport>Export spikes</button></div><div class=row id=vBands></div><p>Daily NSE volume vs previous sessions. Direction uses the price change. Select a symbol for the latest completed 15-minute bar.</p><div id=vDetails role=status></div>'
  const batch=volumeBatch(volume)
+ const range=document.createElement('div')
+ volume.before(range)
+ range.innerHTML='<div class=row><select id=rangeEnd aria-label="Range endpoint"><option>Near high</option><option>Near low</option></select><select id=rangeLimit aria-label="Distance from endpoint"><option value="0">At extreme</option><option value="2">Within 2%</option><option value="5" selected>Within 5%</option><option value="10">Within 10%</option><option value="1000000">All distances</option></select><button id=rangeCsv>Export range</button></div><p>Last 252 available NSE sessions including the selected close. Position runs from 0% at the low to 100% at the high. Prices are unadjusted.</p>'
  const delivery=document.createElement('div')
  volume.before(delivery)
  const fo=new Set(dir.fo),nifty=new Set(Object.keys(dir.members).filter(s=>dir.members[s].slice(1).includes('50')))
@@ -79,7 +83,9 @@ async function radarPage(i){
   $('qualityDesk').hidden=$('rdScan').value!=='Breakout quality'
   const isDelivery=$('rdScan').value==='Delivery %'
   delivery.hidden=!isDelivery
-  $('rdScan').parentElement.nextElementSibling.hidden=spikes||isDelivery
+  const isRange=$('rdScan').value==='52-week range'
+  range.hidden=!isRange
+  $('rdScan').parentElement.nextElementSibling.hidden=spikes||isDelivery||isRange
   request++
   const rows=[]
   for(const r of d.rows){
@@ -94,6 +100,21 @@ async function radarPage(i){
     continue
    }
    rows.push([r[0],grade(r),r[1],r[2],r[9],r[5],r[3],r[15],r[13],r[12],r[19],r[20],f[1],f[4],f[5]])
+  }
+  if(isRange){
+   const key=$('rangeEnd').selectedIndex?5:4
+   const list=rows.map(r=>rangePosition(daily[r[0]])).filter(r=>r[key]<=Number($('rangeLimit').value)+1e-9).sort((a,b)=>a[key]-b[key]||b[7]-a[7])
+   const labels=['Symbol','Close','High','Low','Below high %','Above low %','Position %','RS','Day %','Volume ×']
+   $('rangeCsv').disabled=!list.length
+   $('rangeCsv').onclick=()=>wideCSV('orbit-range-'+d.date,labels,list)
+   const page=list.slice(offset,offset+100)
+   $('rdRows').innerHTML=dataTable(labels,prettyRows(page))
+   $('rdRows').querySelectorAll('tbody tr').forEach((tr,i)=>{
+    if(page[i][6]!=null)tr.cells[6].style.background='linear-gradient(90deg,#16b49755 '+page[i][6]+'%,transparent 0)'
+   })
+   $('rdCount').textContent=list.length+' matches · page '+(offset/100+1)
+   $('rdPrev').disabled=!offset;$('rdNext').disabled=offset+100>=list.length
+   return
   }
   if(isDelivery){
    const set=universe[$('dlSet').selectedIndex],mode=$('dlMove').selectedIndex,sort=1+2*$('dlOrder').selectedIndex
@@ -179,6 +200,11 @@ async function radarPage(i){
  box.oninput=()=>{offset=0;draw()}
  $('rdPrev').onclick=()=>{offset-=100;draw()};$('rdNext').onclick=()=>{offset+=100;draw()};draw()
  }catch{if(box.isConnected)head.textContent='Daily data unavailable. Reopen this page to retry.'}
+}
+function rangePosition(r){
+ const close=r[1],high=r[17],low=r[18]
+ if(![close,high,low].every(Number.isFinite)||low<=0||close<low||close>high)return null
+ return [r[0],close,high,low,100*(high-close)/high,100*(close-low)/low,high===low?null:100*(close-low)/(high-low),r[9],r[2],r[5]]
 }
 function deliveryRow(r){
  const base=Number.isFinite(r[15])?r[15]:null

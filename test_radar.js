@@ -36,3 +36,13 @@ delivery[15]=0
 assert.equal(ctx.deliveryRow(delivery)[5],null)
 delivery[15]=null
 assert.equal(ctx.deliveryRow(delivery)[3],null)
+const rangeTest=[...r]
+rangeTest[17]=100;rangeTest[18]=50;rangeTest[1]=95
+assert.deepEqual([...ctx.rangePosition(rangeTest).slice(4,7)],[5,90,90])
+rangeTest[1]=50
+assert.equal(ctx.rangePosition(rangeTest)[5],0)
+rangeTest[17]=50
+assert.equal(ctx.rangePosition(rangeTest)[6],null)
+rangeTest[18]=null
+assert.equal(ctx.rangePosition(rangeTest),null)
+console.log('Range positions passed')
