@@ -22,3 +22,10 @@ setup[16]=120
 assert.equal(ctx.breakoutDetails(setup),null)
 assert.equal(ctx.breakoutDetails(r).status,'Confirmed')
 console.log('Quality thresholds and pivot rules passed')
+const bars=Array.from({length:23},(_,i)=>['2026-12-21 '+new Date(Date.UTC(2026,11,21,9,15*i+15)).toISOString().slice(11,16),100,110,90,105,i===21?300:100])
+const time=Date.parse('2026-12-21T14:50:00+05:30')
+assert.equal(ctx.volumeBar(bars,time).ratio,3)
+assert.equal(ctx.volumeBar(bars,time).date,'2026-12-21 14:30')
+assert.equal(ctx.volumeBar(bars.slice(1),time),null)
+bars[0][5]=null
+assert.equal(ctx.volumeBar(bars,time),null)

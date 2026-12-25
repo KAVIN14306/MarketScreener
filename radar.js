@@ -39,7 +39,7 @@ async function radarPage(i){
  const a=await api('/annual').catch(()=>({rows:{},missing:true}))
  if(!box.isConnected)return
  const tests={
- 'Breakout quality':r=>grade(r)!=null,'Above delivery average':r=>r[15]!=null&&r[3]>r[15],
+ 'Breakout quality':r=>grade(r)!=null,'Volume spikes':()=>true,'Above delivery average':r=>r[15]!=null&&r[3]>r[15],
  'Momentum acceleration':r=>r[6]>0&&r[7]>0&&r[6]*4>r[7]&&r[5]>1&&r[1]>=.9*r[17]&&r[17]>0,
  'Trend template':r=>r[13]==='Yes'&&r[18]>0&&r[1]>=1.3*r[18]&&r[1]>=.75*r[17]&&r[9]>=70,
  'Darvas-style breakout':r=>r[11]==='Breakout'&&r[5]>=1.5&&r[13]==='Yes',
@@ -51,14 +51,62 @@ async function radarPage(i){
  box.innerHTML='<section><div class=row><select id=rdScan>'+Object.keys(tests).map(n=>'<option>'+n+'</option>').join('')+'</select><input id=rdQuery placeholder="Symbol">'+field('rdRS','Min RS')+field('rdROE','Min ROE %')+field('rdVol','Min volume ×')+field('rdSales','Min sales growth %')+'</div><p>Orbit quality score for stocks at or above 97% of the prior 55-bar high. RS contributes 30 points, volume 25, trend 20, breakout 15 and close location 10. Presets are approximate. Reference high and low use the signal candle. Annual data is latest available.</p><div class=row><b id=rdCount></b><button id=rdPrev>Previous</button><button id=rdNext>Next</button></div><div id=rdRows></div></section>'
  if(a.missing)head.append(' · Annual data unavailable. Fundamental filters may return no results.')
  $('rdCount').parentElement.insertAdjacentHTML('beforebegin','<div id=qualityDesk><div class=row id=qualityTotals></div><div class=row><select id=qGrade aria-label="Quality grade"><option>All grades</option><option>A</option><option>B</option><option>C</option></select><select id=qStatus aria-label="Pivot status"><option>All setups</option><option>Confirmed</option><option>Near pivot</option></select><select id=qOrder aria-label="Sort breakouts"><option>Highest score</option><option>Closest to pivot</option><option>Highest volume ratio</option><option>Strongest RS</option></select><button id=qCsv>Export filtered CSV</button></div><p>A ≥ 75 · B 55–74 · C below 55. Confirmed means a close above the reference high. Select a symbol for its score breakdown.</p><div id=qDetail></div></div>')
- let offset=0
+ const volume=document.createElement('div')
+ $('qualityDesk').before(volume)
+ volume.innerHTML='<div class=row><select aria-label="Volume average" id=vPeriod><option value="21">Prior 21 sessions</option><option value="50">Prior 50 sessions</option></select><select id=vMove aria-label="Price direction"><option>All moves</option><option>Up</option><option>Down</option><option>Flat</option></select><button id=vExport>Export spikes</button></div><div class=row id=vBands></div><p>Daily NSE volume vs previous sessions. Direction uses the price change. Select a symbol for the latest completed 15-minute bar.</p><div id=vDetails role=status></div>'
+ const legacy=!d.rows.some(r=>r.length>=25)
+ if(legacy){$('vPeriod').options[0].disabled=true;$('vPeriod').value='50'}
+ let offset=0,minimum=2,request=0
+ $('vBands').onclick=e=>{
+  const button=e.target.closest('button')
+  if(button){minimum=Number(button.value);offset=0;draw()}
+ }
  function draw(){
+  const spikes=$('rdScan').value==='Volume spikes',period=Number($('vPeriod').value)
+  volume.hidden=!spikes
+  $('qualityDesk').hidden=$('rdScan').value!=='Breakout quality'
+  $('rdScan').parentElement.nextElementSibling.hidden=spikes
+  request++
   const rows=[]
   for(const r of d.rows){
    const f=a.rows[r[0]]||[]
    if(!r[0].includes($('rdQuery').value.toUpperCase())||!tests[$('rdScan').value](r,f))continue
-   if([['rdRS',r[9]],['rdROE',f[1]],['rdVol',r[5]],['rdSales',f[4]]].some(([id,v])=>$(id).value!==''&&(v==null||v<val(id))))continue
+   const baseline=r[period===21?23:24]
+   const ratio=spikes&&!legacy?(baseline>0?r[4]/baseline:null):r[5]
+   if([['rdRS',r[9]],['rdROE',f[1]],['rdVol',ratio],['rdSales',f[4]]].some(([id,v])=>$(id).value!==''&&(v==null||v<val(id))))continue
+   if(spikes){
+    const move=r[2]==null?'—':r[2]>0?'Up':r[2]<0?'Down':'Flat'
+    if(ratio>=1&&(!$('vMove').selectedIndex||$('vMove').value===move))rows.push([r[0],ratio,move,r[2],r[1],r[4],baseline??null,r[9],r[11],r[3]])
+    continue
+   }
    rows.push([r[0],grade(r),r[1],r[2],r[9],r[5],r[3],r[15],r[13],r[12],r[19],r[20],f[1],f[4],f[5]])
+  }
+  if(spikes){
+   $('vDetails').textContent=legacy?'50-session ratios from the running server. Restart Orbit to enable 21 sessions and average volumes.':''
+   $('vBands').innerHTML=[1,2,3,4].map(n=>'<button value="'+n+'" aria-pressed="'+(n===minimum)+'" style="flex:1;padding:12px;background:'+(n===minimum?'#117660':'#20354c')+';color:white">'+n+'×+ · '+rows.filter(r=>r[1]>=n).length+'</button>').join('')
+   const hits=rows.filter(r=>r[1]>=minimum).sort((a,b)=>b[1]-a[1])
+   const labels=['Symbol','Volume ×','Move','Day %','Close','Volume','Average '+period,'RS','Pattern','Delivery %']
+   $('vExport').disabled=!hits.length
+   $('vExport').onclick=()=>wideCSV('orbit-volume-'+period+'-'+d.date,labels,hits)
+   $('rdRows').innerHTML=dataTable(labels,prettyRows(hits.slice(offset,offset+100)))
+   $('rdRows').querySelectorAll('tbody tr').forEach((tr,i)=>{
+    const [symbol,ratio]=hits[offset+i],button=document.createElement('button')
+    button.textContent=symbol;tr.cells[0].replaceChildren(button)
+    tr.cells[1].style.background='linear-gradient(90deg,#16b49744 '+Math.min(100,ratio*20)+'%,transparent 0)'
+    button.onclick=async()=>{
+     const id=++request,message=$('vDetails')
+     message.textContent='Loading '+symbol+'…'
+     try{
+      const bars=await api('/studio?frame=15&s='+encodeURIComponent(symbol))
+      if(id!==request)return
+      const result=volumeBar(bars.rows)
+      message.textContent=symbol+' · '+(result?result.date+' IST · '+result.volume+' shares · '+result.ratio.toFixed(2)+'× prior 21 bars · '+result.move:'Insufficient completed bars')
+     }catch{if(id===request)message.textContent='15-minute history unavailable'}
+    }
+   })
+   $('rdCount').textContent=hits.length+' spikes · page '+(offset/100+1)
+   $('rdPrev').disabled=!offset;$('rdNext').disabled=offset+100>=hits.length
+   return
   }
   const quality=$('rdScan').value==='Breakout quality'
   $('qualityDesk').hidden=!quality
@@ -97,6 +145,12 @@ async function radarPage(i){
  box.oninput=()=>{offset=0;draw()}
  $('rdPrev').onclick=()=>{offset-=100;draw()};$('rdNext').onclick=()=>{offset+=100;draw()};draw()
  }catch{if(box.isConnected)head.textContent='Daily data unavailable. Reopen this page to retry.'}
+}
+function volumeBar(rows,now=Date.now()){
+ const bars=rows.filter(r=>Date.parse(r[0].replace(' ','T')+':00+05:30')+900000<=now).slice(-22)
+ if(bars.length!==22||bars.some(r=>!Number.isFinite(r[5])||r[5]<0))return null
+ const [date,open,,,close,volume]=bars.pop(),mean=bars.reduce((s,r)=>s+r[5],0)/21
+ return mean?{date,volume,ratio:volume/mean,move:close>open?'Up':close<open?'Down':'Flat'}:null
 }
 function sectorDesk(box,dir,daily,live){
  box.innerHTML='<section><div class=row><select id=sectorIndex><option value=500>Nifty 500</option><option value=50>Nifty 50</option><option value=bank>Nifty Bank</option><option value=fo>F&O stocks</option></select><select id=sectorSort><option>Today</option><option>1 month</option><option>3 months</option><option>6 months</option><option>1 year</option></select></div><p>Equal-weight averages of available returns. Click a sector for constituents. Grey indicates unavailable prices. NSE daily history is unadjusted.</p><select id=mapSize aria-label="Tile size"><option value=cap>Market cap</option><option value=equal>Equal area</option></select><p id=mapStatus></p><p id=mapInfo></p><div id=marketMap style="position:relative"></div><div id=sectorTable></div></section><section id=sectorDetail></section>'

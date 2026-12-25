@@ -50,11 +50,15 @@ def equity(end):
   current=session(f)
   for s,bar in current.items():series[s].append(bar)
   date=str(d)
- rows=[[s,*signals(series[s]),*extra(series[s])] for s in sorted(current)]
+ rows=[[s,*signals(series[s]),*extra(series[s]),*[volume_mean(series[s],n) for n in (21,50)]] for s in sorted(current)]
  ranked=sorted(set(r[8] for r in rows if r[8]!=None))
  scores={v:round(100*i/(len(ranked)-1),1) for i,v in enumerate(ranked)} if len(ranked)>1 else {}
  for r in rows:r[9]=scores.get(r[8])
  return dict(date=date,dates=dates,rows=rows)
+
+def volume_mean(bars,n):
+ if len(bars)<=n:return None
+ return sum(b[4] for b in bars[-n-1:-1])/n
 
 def derivatives(f):
  futures=[]
