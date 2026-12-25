@@ -54,6 +54,7 @@ async function radarPage(i){
  const volume=document.createElement('div')
  $('qualityDesk').before(volume)
  volume.innerHTML='<div class=row><select aria-label="Volume average" id=vPeriod><option value="21">Prior 21 sessions</option><option value="50">Prior 50 sessions</option></select><select id=vMove aria-label="Price direction"><option>All moves</option><option>Up</option><option>Down</option><option>Flat</option></select><button id=vExport>Export spikes</button></div><div class=row id=vBands></div><p>Daily NSE volume vs previous sessions. Direction uses the price change. Select a symbol for the latest completed 15-minute bar.</p><div id=vDetails role=status></div>'
+ const batch=volumeBatch(volume)
  const legacy=!d.rows.some(r=>r.length>=25)
  if(legacy){$('vPeriod').options[0].disabled=true;$('vPeriod').value='50'}
  let offset=0,minimum=2,request=0
@@ -64,6 +65,7 @@ async function radarPage(i){
  function draw(){
   const spikes=$('rdScan').value==='Volume spikes',period=Number($('vPeriod').value)
   volume.hidden=!spikes
+  batch.reset([])
   $('qualityDesk').hidden=$('rdScan').value!=='Breakout quality'
   $('rdScan').parentElement.nextElementSibling.hidden=spikes
   request++
@@ -85,6 +87,7 @@ async function radarPage(i){
    $('vDetails').textContent=legacy?'50-session ratios from the running server. Restart Orbit to enable 21 sessions and average volumes.':''
    $('vBands').innerHTML=[1,2,3,4].map(n=>'<button value="'+n+'" aria-pressed="'+(n===minimum)+'" style="flex:1;padding:12px;background:'+(n===minimum?'#117660':'#20354c')+';color:white">'+n+'×+ · '+rows.filter(r=>r[1]>=n).length+'</button>').join('')
    const hits=rows.filter(r=>r[1]>=minimum).sort((a,b)=>b[1]-a[1])
+   batch.reset(hits.slice(offset,offset+20).map(r=>r[0]))
    const labels=['Symbol','Volume ×','Move','Day %','Close','Volume','Average '+period,'RS','Pattern','Delivery %']
    $('vExport').disabled=!hits.length
    $('vExport').onclick=()=>wideCSV('orbit-volume-'+period+'-'+d.date,labels,hits)
@@ -146,11 +149,53 @@ async function radarPage(i){
  $('rdPrev').onclick=()=>{offset-=100;draw()};$('rdNext').onclick=()=>{offset+=100;draw()};draw()
  }catch{if(box.isConnected)head.textContent='Daily data unavailable. Reopen this page to retry.'}
 }
+function volumeBatch(host){
+ const pane=document.createElement('details')
+ pane.innerHTML='<summary>15-minute volume scanner</summary><p>Check up to 20 daily leaders on this page or enter symbols below. Each latest completed bar is compared with the preceding 21 bars. Check IST dates for stale quotes.</p><div class=row><input aria-label="Intraday symbols" placeholder="RELIANCE, INFY" style="min-width:0;flex:1"><select aria-label="Minimum intraday volume"><option value="0">All bars</option><option value="1">1×+</option><option value="2">2×+</option><option value="3">3×+</option><option value="4">4×+</option></select><button>Scan 15 min</button><button disabled>Stop</button><button disabled>CSV</button></div><p role=status></p><div></div>'
+ host.append(pane)
+ const input=pane.querySelector('input'),filter=pane.querySelector('select'),[run,stop,csv]=pane.querySelectorAll('button'),status=pane.querySelector('[role=status]'),out=pane.lastElementChild
+ const labels=['Stock','Bar start IST','Vol ×','Move','Volume','Average 21 bars']
+ let generation=0,leaders=[],data=[],failed=[],total=0
+ pane.oninput=e=>e.stopPropagation()
+ function show(state){
+  const list=data.filter(r=>r[2]>=Number(filter.value)).sort((a,b)=>b[2]-a[2])
+  out.innerHTML=list.length?dataTable(labels,prettyRows(list)):''
+  csv.disabled=!list.length
+  csv.onclick=()=>wideCSV('orbit-intraday-volume',labels,list)
+  if(state)status.dataset.state=state
+  status.textContent=(status.dataset.state||'Ready')+' · '+(data.length+failed.length)+' / '+total+' checked · '+list.length+' shown'+(failed.length?' · Unavailable '+failed.join(', '):'')
+ }
+ filter.onchange=()=>show()
+ stop.onclick=()=>{generation++;run.disabled=false;stop.disabled=true;show('Stopped')}
+ run.onclick=async()=>{
+  const symbols=input.value.trim()?[...new Set(input.value.trim().toUpperCase().split(/[,\s]+/).filter(Boolean))]:leaders
+  if(!symbols.length||symbols.length>20||symbols.some(s=>!/^[A-Z0-9&-]{1,25}$/.test(s))){
+   status.textContent='Choose 1–20 NSE symbols.';return
+  }
+  const id=++generation
+  total=symbols.length;data=[];failed=[];run.disabled=true;stop.disabled=false;show('Scanning')
+  for(const symbol of symbols){
+   if(id!==generation||!host.isConnected)return
+   let bar
+   try{bar=volumeBar((await api('/studio?frame=15&s='+encodeURIComponent(symbol))).rows)}catch{}
+   if(id!==generation||!host.isConnected)return
+   if(bar)data.push([symbol,bar.date,bar.ratio,bar.move,bar.volume,bar.mean])
+   else failed.push(symbol)
+   show()
+   if(symbol!==symbols.at(-1))await new Promise(resolve=>setTimeout(resolve,1100))
+  }
+  run.disabled=false;stop.disabled=true;show('Finished')
+ }
+ return {reset(symbols){
+  generation++;leaders=symbols;run.disabled=false;stop.disabled=true
+  total=symbols.length;data=[];failed=[];show('Ready')
+ }}
+}
 function volumeBar(rows,now=Date.now()){
  const bars=rows.filter(r=>Date.parse(r[0].replace(' ','T')+':00+05:30')+900000<=now).slice(-22)
  if(bars.length!==22||bars.some(r=>!Number.isFinite(r[5])||r[5]<0))return null
  const [date,open,,,close,volume]=bars.pop(),mean=bars.reduce((s,r)=>s+r[5],0)/21
- return mean?{date,volume,ratio:volume/mean,move:close>open?'Up':close<open?'Down':'Flat'}:null
+ return mean?{date,volume,mean,ratio:volume/mean,move:close>open?'Up':close<open?'Down':'Flat'}:null
 }
 function sectorDesk(box,dir,daily,live){
  box.innerHTML='<section><div class=row><select id=sectorIndex><option value=500>Nifty 500</option><option value=50>Nifty 50</option><option value=bank>Nifty Bank</option><option value=fo>F&O stocks</option></select><select id=sectorSort><option>Today</option><option>1 month</option><option>3 months</option><option>6 months</option><option>1 year</option></select></div><p>Equal-weight averages of available returns. Click a sector for constituents. Grey indicates unavailable prices. NSE daily history is unadjusted.</p><select id=mapSize aria-label="Tile size"><option value=cap>Market cap</option><option value=equal>Equal area</option></select><p id=mapStatus></p><p id=mapInfo></p><div id=marketMap style="position:relative"></div><div id=sectorTable></div></section><section id=sectorDetail></section>'
