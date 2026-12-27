@@ -909,12 +909,48 @@ function patternBatch(anchor,daily,d,loadCloses){
  const frames=['5 min','15 min','30 min','60 min','Daily','Weekly','Monthly']
  for(const f of frames)frame.add(new Option(f,f))
  const labels=['Stock','Interval','Last bar','Close','Pattern','Status','Boundary']
+ const tools=document.createElement('div')
+ tools.className='row'
+ tools.innerHTML='<select aria-label="Load watchlist"><option value="">Load watchlist</option></select><label><input type=checkbox> Refresh intraday every 5 min</label><label><input type=checkbox> New signals only</label><small></small>'
+ status.before(tools)
+ const picker=tools.querySelector('select'),[auto,fresh]=tools.querySelectorAll('input'),clock=tools.querySelector('small')
+ const lists=[['Stars',watch],...JSON.parse(localStorage.orbitLists||'[]')]
+ const batches=[]
+ for(const [name,stocks] of lists){
+  const valid=[...new Set(stocks.filter(s=>Object.hasOwn(daily,s)))]
+  for(let i=0;i<valid.length;i+=20){
+   batches.push(valid.slice(i,i+20))
+   picker.add(new Option(name+' · '+(i+1)+'–'+Math.min(i+20,valid.length),String(batches.length-1)))
+  }
+ }
+ let timer,prior=null,baseline=null,universe='',repeat=false
+ const signalKey=r=>JSON.stringify([r[0],r[1],r[4],r[5]])
+ const isNew=r=>r[6]!=null&&baseline?.has(r[0]+'|'+r[1])&&!baseline.has(signalKey(r))
+ function schedule(){
+  clearTimeout(timer);clock.textContent=''
+  if(!auto.checked||run.disabled||!pane.isConnected)return
+  clock.textContent='Next check in 5 min while open · Daily and weekly use the loaded snapshot'
+  timer=setTimeout(()=>{
+   if(!pane.isConnected||!auto.checked)return
+   if(document.hidden||!pane.open){schedule();return}
+   repeat=true;run.click();repeat=false
+  },300000)
+ }
+ auto.onchange=schedule
+ fresh.onchange=draw
+ function resetList(){
+  auto.checked=false;schedule();prior=baseline=null;rows=[];phase='Ready';meter.value=0;draw()
+ }
+ picker.onchange=()=>{if(picker.value!==''){input.value=batches[+picker.value].join(', ');resetList()}}
+ input.oninput=()=>{picker.value='';resetList()}
  let rows=[],job=0,controller,phase='Ready'
  function draw(){
-  const list=rows.filter(r=>(!frame.selectedIndex||r[1]===frame.value)&&(!state.selectedIndex||(state.selectedIndex===1?r[6]!=null:r[5]===state.value)))
+  const list=rows.filter(r=>(!fresh.checked||isNew(r))&&(!frame.selectedIndex||r[1]===frame.value)&&(!state.selectedIndex||(state.selectedIndex===1?r[6]!=null:r[5]===state.value)))
   status.textContent=phase+' · '+meter.value+'/'+meter.max+' stocks · '+list.length+' rows shown · '+rows.filter(r=>r[5]==='Unavailable').length+' unavailable'
   table.innerHTML=list.length?dataTable(labels,prettyRows(list)):''
+  status.textContent+=baseline?' · '+rows.filter(isNew).length+' new vs previous scan':' · First scan sets the baseline'
   table.querySelectorAll('tbody tr').forEach((tr,i)=>{
+   if(isNew(list[i])){tr.style.background='#12ae8022';tr.cells[4].prepend('NEW · ')}
    const result=list[i][5]
    if(result.startsWith('Break'))tr.cells[5].classList.add(result==='Break up'?'up':'down')
   })
@@ -923,15 +959,26 @@ function patternBatch(anchor,daily,d,loadCloses){
  }
  frame.onchange=state.onchange=draw
  function finish(message){
-  job++;controller?.abort();phase=message;run.disabled=input.disabled=false;stop.disabled=true;draw()
+  if(message==='Complete'){
+   prior=new Set()
+   for(const r of rows)if(r[5]!=='Unavailable'){
+    prior.add(r[0]+'|'+r[1]);prior.add(signalKey(r))
+   }
+  }else auto.checked=false
+  job++;controller?.abort();phase=message;run.disabled=input.disabled=picker.disabled=false;stop.disabled=true;draw();schedule()
  }
  stop.onclick=()=>finish('Stopped')
  run.onclick=async()=>{
+  clearTimeout(timer);clock.textContent=''
   const symbols=[...new Set(input.value.toUpperCase().split(/[,\s]+/).filter(Boolean))]
   if(!symbols.length||symbols.length>20||symbols.some(s=>!Object.hasOwn(daily,s))){
    status.textContent='Enter 1–20 symbols from the NSE snapshot.';return
   }
-  const id=++job
+  const id=++job,old=rows
+  picker.disabled=true
+  baseline=universe===symbols.join(',')?prior:null
+  universe=symbols.join(',')
+  const intradayOnly=repeat&&baseline&&phase==='Complete'
   const active=()=>id===job&&pane.isConnected
   run.disabled=input.disabled=true;stop.disabled=false;rows=[];phase='Scanning'
   meter.max=symbols.length;meter.value=0;draw()
@@ -948,9 +995,12 @@ function patternBatch(anchor,daily,d,loadCloses){
    }
    const intraday=await fetchRows(5)
    if(!active())return
-   const monthly=await fetchRows(0)
+   const monthly=intradayOnly?[]:await fetchRows(0)
    if(!active())return
    for(const f of frames){
+    if(intradayOnly&&!f.endsWith(' min')){
+     rows.push(...old.filter(r=>r[0]===s&&r[1]===f));continue
+    }
     const dailyFrame=f==='Daily'||f==='Weekly'
     const bars=dailyFrame?null:patternBars(f==='Monthly'?monthly:intraday,parseInt(f)||0)
     const prices=dailyFrame?(f==='Weekly'?d.weekly?.[s]:recentCloses(parts,s,daily[s][1])):bars.map(b=>b[1])
@@ -965,7 +1015,7 @@ function patternBatch(anchor,daily,d,loadCloses){
   }
   if(active())finish('Complete')
  }
- return ()=>{if(run.disabled)finish('Stopped')}
+ return ()=>{auto.checked=false;clearTimeout(timer);clock.textContent='';if(run.disabled)finish('Stopped')}
 }
 function patternBars(rows,frame,now=Date.now()){
  const map=new Map()

@@ -21,7 +21,7 @@ def recover():
                 if key in pending:
                     work.append((key, r))
     assert len(work) == len(pending)
-    state = dict(total=len(work), checked=0, added=0, errors=0, status='Running')
+    state = dict(total=len(work), checked=0, added=0, errors=0, failures=[], status='Running')
     for (day, strike, side), r in sorted(work, key=lambda x: -pending[x[0]]):
         try:
             result = fetch(r, dict(start=day, end=day))
@@ -29,9 +29,11 @@ def recover():
             state['added'] += len(rows) - pending[day, strike, side]
         except BlockingIOError:
             state['status'] = 'Rate limited'
+            state['paused_at'] = [day, strike, side]
             break
-        except (ValueError, KeyError, ConnectionError):
+        except (ValueError, KeyError, ConnectionError) as exc:
             state['errors'] += 1
+            state['failures'].append([day, strike, side, type(exc).__name__])
         state['checked'] += 1
         state['updated'] = dt.datetime.now().isoformat(timespec='seconds')
         save('session_retry.json', state)
