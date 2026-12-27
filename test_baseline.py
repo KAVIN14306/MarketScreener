@@ -7,7 +7,7 @@ import insights
 with TemporaryDirectory() as tmp:
     root=Path(tmp)
     for i in range(1,17):
-        (root/f'sec_bhavdata_full_{i:02d}122026.csv').touch()
+        (root/f'sec_bhavdata_full_{i:02d}122026.csv').write_text(f'SYMBOL,SERIES,DATE1\nABC,EQ,{i:02d}-Dec-2026\n')
     def data(f):
         n=int(f.stem[-8:-6])
         return {'ABC':(1,n+1,n-1,n,n*10,1,None)}

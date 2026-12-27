@@ -1,3 +1,4 @@
+from history_cache import cash_files
 import csv, datetime as dt, io, zipfile, threading, time
 from collections import defaultdict
 from research import cache, pull, base, today
@@ -42,19 +43,35 @@ def session(f):
    except ValueError:continue
  return rows
 
+def stage_run(bars,dates):
+ if len(bars)<222:return None
+ closes=[r[3] for r in bars]
+ start=len(closes)
+ for i in range(len(closes),221,-1):
+  if not (closes[i-1]>sum(closes[i-50:i])/50>sum(closes[i-150:i])/150>
+          sum(closes[i-200:i])/200>sum(closes[i-222:i-22])/200):break
+  start=i-1
+ if start==len(closes):return None
+ run=closes[start:]
+ return [dates[start],len(run),start>221,run[0],change(run[-1],run[0]),change(max(run),run[0]),change(min(run),run[0])]
+
 def equity(end):
- files=sorted((dt.datetime.strptime(f.stem[-8:],'%d%m%Y').date(),f) for f in cache.glob('sec_bhavdata_full_????????.csv'))
+ files=sorted((dt.datetime.strptime(f.stem[-8:],'%d%m%Y').date(),f) for f in cash_files(cache))
  dates=[str(d) for d,f in files]
  series=defaultdict(list)
+ seen=defaultdict(list)
  for d,f in [(d,f) for d,f in files if not end or str(d)<=end][-260:]:
   current=session(f)
-  for s,bar in current.items():series[s].append(bar)
+  for s,bar in current.items():
+   series[s].append(bar)
+   seen[s].append(str(d))
   date=str(d)
  rows=[[s,*signals(series[s]),*extra(series[s]),*[volume_mean(series[s],n) for n in (21,50)]] for s in sorted(current)]
  ranked=sorted(set(r[8] for r in rows if r[8]!=None))
  scores={v:round(100*i/(len(ranked)-1),1) for i,v in enumerate(ranked)} if len(ranked)>1 else {}
  for r in rows:r[9]=scores.get(r[8])
- return dict(date=date,dates=dates,rows=rows)
+ runs={r[0]:stage_run(series[r[0]],seen[r[0]]) for r in rows if r[13]=='Yes'}
+ return dict(date=date,dates=dates,rows=rows,stageRuns=runs)
 
 def volume_mean(bars,n):
  if len(bars)<=n:return None
@@ -105,7 +122,7 @@ def report(s):
      break
     except Exception:continue
    memo[key]=now
-  files=sorted(cache.glob('BhavCopy_NSE_FO_*.zip' if key=='fo' else 'sec_bhavdata_full_????????.csv'))
+  files=sorted(cache.glob('BhavCopy_NSE_FO_*.zip') if key=='fo' else cash_files(cache))
   if not files:return dict(error='No NSE reports cached')
   if end and end not in [dt.datetime.strptime(f.stem[-8:],'%d%m%Y').date().isoformat() for f in files if key=='equity']:raise ValueError()
   stamp=(end,len(files),files[-1].name)
@@ -132,7 +149,7 @@ def day_baseline(date):
     """Prior sessions only. Exclude symbols without the latest prior-day bar."""
     day = dt.date.fromisoformat(date)
     files = sorted((dt.datetime.strptime(f.stem[-8:], '%d%m%Y').date(), f)
-                   for f in cache.glob('sec_bhavdata_full_????????.csv'))
+                   for f in cash_files(cache))
     prior = [(d, f) for d, f in files if d < day][-15:]
     if not prior or (day-prior[-1][0]).days > 7:
         return {'date': None, 'rows': {}}

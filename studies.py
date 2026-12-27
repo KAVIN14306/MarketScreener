@@ -1,3 +1,4 @@
+from history_cache import cash_files
 """Historical close signals with next-session execution for event studies."""
 import datetime as dt,math,threading
 from collections import defaultdict
@@ -73,5 +74,5 @@ def run(d):
  if not 1<=n<=60 or hold not in (1,5,10,21) or not 0<=cost<=500 or not 0<=threshold<=100:raise ValueError()
  tests=compile_rule(d['rule']) if mode=='rule' else []
  if any(t[0]<0 for t in tests):raise ValueError()
- files=tuple(sorted((dt.datetime.strptime(f.stem[-8:],'%d%m%Y').date().isoformat(),f) for f in cache.glob('sec_bhavdata_full_????????.csv'))[-325:])
+ files=tuple(sorted((dt.datetime.strptime(f.stem[-8:],'%d%m%Y').date().isoformat(),f) for f in cash_files(cache))[-325:])
  with guard:return study(timeline(files),mode,tests,n,hold,cost,threshold,d.get('end'))

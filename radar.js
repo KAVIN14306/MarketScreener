@@ -43,6 +43,7 @@ async function radarPage(i){
  'Penny stocks':()=>true,
  'Breakdown':()=>true,
  'Relative strength':()=>true,
+ 'Stage 2 runs':r=>r[13]==='Yes',
  'Momentum':()=>true,
  'Momentum acceleration':r=>r[6]>0&&r[7]>0&&r[6]*4>r[7]&&r[5]>1&&r[1]>=.9*r[17]&&r[17]>0,
  'Trend template':r=>r[13]==='Yes'&&r[18]>0&&r[1]>=1.3*r[18]&&r[1]>=.75*r[17]&&r[9]>=70,
@@ -62,6 +63,9 @@ async function radarPage(i){
  $('qualityDesk').before(volume)
  volume.innerHTML='<div class=row><select aria-label="Volume average" id=vPeriod><option value="21">Prior 21 sessions</option><option value="50">Prior 50 sessions</option></select><select id=vMove aria-label="Price direction"><option>All moves</option><option>Up</option><option>Down</option><option>Flat</option></select><button id=vExport>Export spikes</button></div><div class=row id=vBands></div><p>Daily NSE volume vs previous sessions. Direction uses the price change. Select a symbol for the latest completed 15-minute bar.</p><div id=vDetails role=status></div>'
  const batch=volumeBatch(volume)
+ const stages=document.createElement('div')
+ volume.before(stages)
+ stages.innerHTML='<div class=row id=stageStats></div><div class=row><select id=runAge aria-label="Stage duration"><option>All runs</option><option>Entered latest session</option><option>Last 5 sessions</option><option>Last 20 sessions</option><option>Entry unknown</option></select><select id=runSort aria-label="Stage order"><option>Newest first</option><option>Highest return</option><option>Strongest RS</option></select><label><input type=checkbox id=runBreak> Breakouts only</label><button id=runExport>Export runs</button></div><p>Close above 50, 150 and 200-session averages in descending order, with a rising 200-session average. Uses up to 260 unadjusted NSE closes. A + marks a minimum duration. Returns use the first observed close of the run, including when entry predates available history.</p>'
  const penny=document.createElement('div')
  volume.before(penny)
  penny.innerHTML='<div class=row><label>Price below ₹ <input id=pnPrice type=number min=0 step=0.01 value=20></label><label>Min 21-session avg shares <input id=pnShares type=number min=0 value=100000></label><label><input type=checkbox id=pnGood> Fundamentals only</label><button id=pnExport>Export matches</button></div><p id=pnStatus role=status></p><p>Fundamentals filter requires positive P/E up to 60, ROE ≥ 8%, debt/equity below 1 and positive annual sales and profit growth. Missing inputs are excluded. Low-priced shares may be illiquid.</p>'
@@ -178,7 +182,9 @@ async function radarPage(i){
   penny.hidden=!isPenny
   const isStrength=$('rdScan').value==='Relative strength'
   strength.hidden=!isStrength
-  $('rdScan').parentElement.nextElementSibling.hidden=spikes||isDelivery||isRange||isRS||isMomentum||isFall||isPenny||isStrength
+  const isStage=$('rdScan').value==='Stage 2 runs'
+  stages.hidden=!isStage
+  $('rdScan').parentElement.nextElementSibling.hidden=spikes||isDelivery||isRange||isRS||isMomentum||isFall||isPenny||isStrength||isStage
   if(isStrength)ratings??=strengthRanks(d.rows)
   request++
   const rows=[]
@@ -300,6 +306,29 @@ async function radarPage(i){
      tr.cells[0].replaceChildren(button)
     }
     if(n!=null)tr.cells[1].style.background='linear-gradient(90deg,'+(n<30?'#e8963d66':n>70?'#15b29366':'#5881e366')+' '+n+'%,transparent 0)'
+   })
+   $('rdCount').textContent=list.length+' matches · page '+(offset/100+1)
+   $('rdPrev').disabled=!offset;$('rdNext').disabled=offset+100>=list.length
+   return
+  }
+  if(isStage){
+   const all=rows.filter(r=>d.stageRuns?.[r[0]]).map(([s])=>{
+    const [day,n,known,base,ret,best,worst]=d.stageRuns[s],r=daily[s]
+    return [s,known?day:'Unknown',n,day,base,ret,best,worst,r[2],r[9],r[11],r[1]]
+   })
+   const recent=(r,n)=>r[1]!=='Unknown'&&r[2]<=n
+   $('stageStats').innerHTML=d.stageRuns?pulseCards([['Stage 2',all.length],['Entered latest session',all.filter(r=>recent(r,1)).length],['New in 5 sessions',all.filter(r=>recent(r,5)).length],['Breakouts',all.filter(r=>r[10]==='Breakout').length]]):'Stage history unavailable'
+   const sort=$('runSort').selectedIndex
+   const list=all.filter(r=>[true,recent(r,1),recent(r,5),recent(r,20),r[1]==='Unknown'][$('runAge').selectedIndex]&&(!$('runBreak').checked||r[10]==='Breakout'))
+    .sort((a,b)=>sort?b[sort===1?5:9]-a[sort===1?5:9]:(a[1]==='Unknown')-(b[1]==='Unknown')||b[3].localeCompare(a[3]))
+   const labels=['Symbol','Entry','Sessions','First seen','Base close','Move %','Best %','Worst %','Day %','RS','Signal','Close']
+   $('runExport').disabled=!list.length
+   $('runExport').onclick=()=>wideCSV('orbit-stage-'+d.date,labels,list)
+   const page=list.slice(offset,offset+100)
+   $('rdRows').innerHTML=dataTable(labels,prettyRows(page))
+   $('rdRows').querySelectorAll('tbody tr').forEach((tr,i)=>{
+    if(page[i][1]==='Unknown')tr.cells[2].append('+')
+    for(const k of [5,6,7,8])if(page[i][k]!=null)tr.cells[k].className=page[i][k]>=0?'up':'down'
    })
    $('rdCount').textContent=list.length+' matches · page '+(offset/100+1)
    $('rdPrev').disabled=!offset;$('rdNext').disabled=offset+100>=list.length
