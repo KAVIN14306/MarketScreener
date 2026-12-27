@@ -1,4 +1,8 @@
-function pairedDay(call,put,start,end,side,fees,stop,target,report=()=>{}){
+function pairedSession(date,expiry,scope,weekday){
+ return (scope==='all'||(scope==='expiry'?date===expiry:date!==expiry))&&
+  (weekday===''||new Date(date+'T00:00:00Z').getUTCDay()===Number(weekday))
+}
+function pairedDay(call,put,start,end,side,fees,stop,target,report=()=>{},slip=0){
  if(!call.rows?.length||!put.rows?.length){
   report('No session bars',[!call.rows?.length?'CE':'',!put.rows?.length?'PE':''].filter(Boolean).join(' + '),start)
   return
@@ -15,7 +19,7 @@ function pairedDay(call,put,start,end,side,fees,stop,target,report=()=>{}){
    return
   }
   if(entry===undefined){entry=premium;continue}
-  const pnl=(premium-entry)*side*call.lot-fees
+  const pnl=Math.round(((premium-entry)*side*call.lot-fees-4*slip*call.lot)*100)/100
   const reason=stop&&pnl<=-stop?'Stop':target&&pnl>=target?'Target':t===minutes(end)?'Time':''
   if(reason)return [money(entry),money(premium),Math.floor(t/60)+':'+String(t%60).padStart(2,'0'),reason,pnl]
  }
@@ -42,7 +46,12 @@ function archiveLab(){
    CE <select id=ace></select> PE <select id=ape></select>
    <input type=time id=aentry value=09:30> to <input type=time id=aexit value=15:15>
    ${field('acost','Fees ₹',0)+field('astop','Stop ₹',0)+field('atarget','Target ₹',0)}
+   </div><div class=row>
+   <select id=pairScope aria-label="Session type"><option value=all>All sessions</option><option value=expiry>Expiry only</option><option value=other>Exclude expiry</option></select>
+   <select id=pairWeek aria-label="Trading weekday"><option value="">All weekdays</option><option value=1>Monday</option><option value=2>Tuesday</option><option value=3>Wednesday</option><option value=4>Thursday</option><option value=5>Friday</option></select>
+   <label>Slippage per fill (points) <input id=pairSlip type=number min=0 step=0.05 value=0 style="width:85px"></label>
    <button id=atest>Run test</button></div>
+   <small>Four fills per pair. Stops and targets use net P&amp;L after round-trip fees and slippage. Enter your own costs. Zero assumes no cost.</small>
    <details><summary>Supplement missing test minutes · licensed CSV</summary>
    <p>Use Minute replay library format. Existing broker bars take priority. CSV prices checked against daily NSE range. Verify lot size independently for absent sessions. Applies to this test panel only. Rechecking the archive clears the import.</p>
    <input type=file multiple accept=".csv" id=suppCsv><button id=suppClear>Clear CSV</button><p id=suppInfo></p></details><p>One lot each at minute closes IST. Fees per round trip. Zero disables exits. Skips sessions with gaps before exit. No slippage or margin model.</p><div id=atestout></div>
@@ -152,11 +161,16 @@ function archiveLab(){
     const source=imported
     const out=$('atestout'),strikes=[$('ace').value,$('ape').value],start=$('aentry').value,end=$('aexit').value
     const params=['aside','acost','astop','atarget'].map(id=>Number($(id).value))
+    const slip=$('pairSlip').valueAsNumber,scope=$('pairScope').value,weekday=$('pairWeek').value
+    if(!Number.isFinite(slip)||slip<0)return out.textContent='Enter a non-negative slippage value.'
+    const dates=[...new Set(rows.map(r=>r[0]))].filter(date=>pairedSession(date,expiry,scope,weekday)).sort()
+    if(!dates.length)return out.textContent='No archived sessions match these filters.'
+    const daily=[],costs=[]
     if(!start||!end||start>=end||strikes.includes('')||params.slice(1).some(n=>n<0||!Number.isFinite(n)))return out.textContent='Check strikes, times and costs.'
     e.target.disabled=true
     let results=[],total=0,skip=0
     const skipped=[]
-    for(const date of new Set(rows.map(r=>r[0]))){
+    for(const date of dates){
      if(!out.isConnected)return
      out.textContent='Checking '+date
      try{
@@ -169,8 +183,10 @@ function archiveLab(){
        if(ref[3]&&!broker.rows)throw Error('Broker data unavailable')
        return supplementDay(broker,item,ref)
       }))
-      const result=pairedDay(...legs,start,end,...params,(reason,leg,time)=>skipped.push([date,leg,time,reason]))
+      const result=pairedDay(...legs,start,end,...params,(reason,leg,time)=>skipped.push([date,leg,time,reason]),slip)
       if(!result){skip++;continue}
+      daily.push([date,1,result[4]])
+      costs.push(4*slip*legs[0].lot+params[1])
       total+=result[4];results.push([date,...result.slice(0,4),money(result[4]),legs.reduce((n,l)=>n+(l.added||0),0)])
      }catch(err){
       skip++
@@ -179,6 +195,15 @@ function archiveLab(){
      }
     }
     out.innerHTML=pulseCards([['Net ₹',results.length?money(total):'—'],['Tested',results.length],['Skipped',skip]])+dataTable(['Date','Entry','Exit','IST','Reason','Net ₹','CSV bars added to day'],results)
+    const summary=document.createElement('div')
+    summary.innerHTML=pulseCards([['Win rate',daily.length?(100*daily.filter(r=>r[2]>0).length/daily.length).toFixed(1)+'%':'—'],['Total costs ₹',money(costs.reduce((a,b)=>a+b,0))],['Test coverage',daily.length+' / '+dates.length]])
+    const config=document.createElement('p')
+    config.textContent=(params[0]<0?'Short':'Long')+' · '+strikes[0]+' CE + '+strikes[1]+' PE · '+start+'–'+end+' IST · ₹'+params[1]+' fees per pair · '+slip+' points per fill'
+    summary.prepend(config)
+    out.prepend(summary)
+    const performance=document.createElement('div')
+    out.append(performance)
+    performancePanel(performance,daily,expiry)
     const review=document.createElement('section')
     const columns=['Session','CE strike','PE strike','Status','Leg','IST','Reason','Net INR']
     const audit=[...results.map(r=>[r[0],...strikes,'Tested','CE + PE',r[3],r[4],r[5]]),...skipped.map(([date,leg,time,reason])=>[date,...strikes,'Skipped',leg,time,reason,''])].sort((a,b)=>a[0].localeCompare(b[0]))

@@ -6,6 +6,12 @@ ref[9]=20;ref[10]=10;ref[16]=1
 const a=[date+' 09:15',12,14,11,12,2],b=[date+' 09:16',14,15,10,11,1]
 const broker={lot:65,rows:[a]},item={lot:65,date,strike:25000,type:'PE',rows:[a,b]}
 const extra=scope.verifiedSupplement(item,ref,broker)
+scope.money=n=>n.toFixed(2)
+const complete={lot:65,rows:[a,b]}
+assert.equal(scope.pairedDay(complete,complete,'09:15','09:16',-1,10,0,0,undefined,.25)[4],55)
+assert.equal(scope.pairedSession(date,date,'expiry','3'),true)
+assert.equal(scope.pairedSession(date,date,'other',''),false)
+assert.equal(scope.pairedSession(date,date,'all','2'),false)
 assert.equal(extra.rows.length,1)
 assert.equal(extra.rows[0][0],b[0])
 assert.equal(broker.rows.length,1)
