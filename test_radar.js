@@ -1,6 +1,20 @@
 const {listEvents,grade}=require('./radar')
 const assert=require('node:assert/strict')
 const {orbitPatterns}=require('./radar')
+for(const sign of [1,-1]){
+ const mirror=x=>sign===1?x:220-x
+ const flag=Array(43).fill(100).concat([101,102,103,104,105,106,107,108,109,110,109,108,109,108,107,108,107,106,107,106,111])
+ assert.ok(orbitPatterns(flag.map(mirror)).some(r=>r[0]===(sign>0?'Bull flag':'Bear flag')&&r[1]===(sign>0?'Break up':'Break down')))
+ for(const shape of ['channel','wedge','Rectangle']){
+  const bars=[0,1,2,3].flatMap(i=>{
+   const low=95+(shape==='Rectangle'?0:i*(shape==='channel'?2:4))
+   const high=107+(shape==='Rectangle'?0:i*2)
+   return [low,high,low,high,low]
+  })
+  const label=shape==='Rectangle'?shape:(sign>0?'Rising ':'Falling ')+shape
+  assert.ok(orbitPatterns(Array(43).fill(100).concat(bars,116).map(mirror)).some(r=>r[0]===label),label)
+ }
+}
 const turns=Array(64).fill(105)
 turns[31]=100
 turns[41]=110

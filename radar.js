@@ -116,6 +116,12 @@ async function radarPage(i){
  const patternDesk=document.createElement('div')
  volume.before(patternDesk)
  patternDesk.innerHTML='<div class=row><select id=ptName aria-label="Pattern"><option>All patterns</option><option>Double bottom</option><option>Double top</option><option>Ascending triangle</option><option>Descending triangle</option><option>Symmetrical triangle</option></select><select id=ptState aria-label="Status"><option>All states</option><option>Forming</option><option>Break up</option><option>Break down</option></select><button id=ptCsv>Export CSV</button></div><div class=row id=ptStats></div><details><summary>How Orbit finds patterns</summary>Daily closes only. Double turns require two local extremes 8–42 sessions apart, within 2%, and a 5% reversal. Triangles use three 10-session ranges with narrowing boundaries. Breaks compare the latest close with the prior pattern boundary. These are approximate matches.</details>'
+ for(const name of ['Bull flag','Bear flag','Rising wedge','Falling wedge','Rising channel','Falling channel','Rectangle']){
+  $('ptName').add(new Option(name,name))
+ }
+ patternDesk.querySelector('details').append(' Channels and wedges use fitted highs and lows across four five-session blocks. Flags require an 8% move over ten sessions followed by a ten-session pullback of at most half the move. Dashed line = tested boundary. Select a chart to enlarge it.')
+ const preview=document.createElement('div')
+ patternDesk.append(preview)
  function loadCloses(){
   const dates=d.dates.filter(x=>x<=d.date).sort()
   return historyPromise??=Promise.all([0,15,30,45,60].map(async back=>{
@@ -234,6 +240,7 @@ async function radarPage(i){
   }
   if(patterns){
    const ticket=request
+   preview.replaceChildren()
    $('ptCsv').disabled=$('rdPrev').disabled=$('rdNext').disabled=true
    $('rdCount').textContent='Checking daily closes…'
    $('ptStats').replaceChildren()
@@ -264,7 +271,21 @@ async function radarPage(i){
     $('rdRows').innerHTML=dataTable([...labels,'64 closes'],prettyRows(page.map(r=>[...r,''])))
     $('rdRows').querySelectorAll('tbody tr').forEach((tr,i)=>{
      if(!page[i])return
-     tr.cells[7].innerHTML=trendLine(series.get(page[i][0]))
+     const [symbol,name,state,close,level]=page[i]
+     const prices=series.get(symbol)
+     const button=document.createElement('button')
+     button.setAttribute('aria-label','Inspect '+symbol+' '+name)
+     button.innerHTML=patternPlot(prices,level)
+     button.onclick=()=>{
+      const caption=document.createElement('strong'),hide=document.createElement('button')
+      caption.textContent=symbol+' · '+name+' · '+state+' · Close ₹'+close+' · Boundary ₹'+level
+      hide.textContent='Close chart'
+      hide.onclick=()=>preview.replaceChildren()
+      preview.replaceChildren(caption,hide)
+      preview.insertAdjacentHTML('beforeend',patternPlot(prices,level,true))
+      preview.scrollIntoView({block:'nearest'})
+     }
+     tr.cells[7].replaceChildren(button)
      if(page[i][2]!=='Forming')tr.cells[2].classList.add(page[i][2]==='Break up'?'up':'down')
     })
     $('rdCount').textContent=list.length+' patterns · page '+(offset/100+1)
@@ -796,6 +817,13 @@ function momentumRanks(rows){
  for(const r of data)scores.set(r[0],+ranks.reduce((v,m,i)=>v+m.get(r[i+1]),0).toFixed(1))
  return scores
 }
+function patternPlot(prices,level,large=false){
+ const lo=Math.min(...prices,level),hi=Math.max(...prices,level)
+ const y=v=>136-124*(v-lo)/(hi-lo||1)
+ const points=prices.map((v,i)=>[8+460*i/(prices.length-1),y(v)].join(',')).join(' ')
+ const color=prices.at(-1)>=level?'#13b995':'#e45a79'
+ return '<svg role="img" aria-label="64 closes and pattern boundary" viewBox="0 0 480 148" style="display:block;width:'+(large?'100%;max-width:680px':'108px')+';margin:auto"><line x1="8" x2="470" y1="'+y(level)+'" y2="'+y(level)+'" stroke="currentColor" opacity=".65" stroke-dasharray="10 7" stroke-width="'+(large?1:4)+'"/><polyline fill="none" stroke="'+color+'" stroke-linejoin="round" stroke-width="'+(large?2:6)+'" points="'+points+'"/><circle cx="468" cy="'+y(prices.at(-1))+'" r="5" fill="'+color+'"/></svg>'
+}
 function orbitPatterns(prices){
  const out=[],p=prices.slice(0,-1),last=prices.at(-1)
  for(const sign of [1,-1]){
@@ -822,6 +850,35 @@ function orbitPatterns(prices){
  if(name&&a-l>b-m&&b-m>c-n&&c>n&&c-n<.75*(a-l)){
   const hi=falling?c:Math.max(a,b,c),lo=rising?n:Math.min(l,m,n)
   out.push([name,last>hi?'Break up':last<lo?'Break down':'Forming',last>(hi+lo)/2?hi:lo])
+ }
+ function record(label,upper,lower){
+  if(upper<=lower||lower<=0)return
+  const level=last>(upper+lower)/2?upper:lower
+  out.push([label,last>upper?'Break up':last<lower?'Break down':'Forming',+level.toFixed(4)])
+ }
+ const tail=p.slice(-20)
+ const ranges=Array.from({length:4},(_,i)=>tail.slice(i*5,i*5+5))
+ const highs=ranges.map(x=>Math.max(...x)),lows=ranges.map(x=>Math.min(...x))
+ const widths=highs.map((v,i)=>v-lows[i])
+ const slope=v=>v.slice(1).every((x,i)=>x>v[i])?1:v.slice(1).every((x,i)=>x<v[i])?-1:0
+ const dir=slope(highs)
+ if(Math.min(...widths)>.012*p.at(-1)){
+  const fit=v=>v[3]+(v[3]-v[0])/5
+  const stable=v=>Math.max(...v)/Math.min(...v)<=1.35
+  if(dir&&dir===slope(lows)&&Math.abs(highs[3]/highs[0]-1)>.02){
+   const shape=slope(widths)===-1&&widths[3]<.7*widths[0]?'wedge':stable(widths)?'channel':null
+   if(shape)record((dir>0?'Rising ':'Falling ')+shape,fit(highs),fit(lows))
+  }else if([highs,lows].every(v=>Math.max(...v)/Math.min(...v)<=1.01)&&Math.min(...widths)>.03*p.at(-1)){
+   record('Rectangle',Math.max(...highs),Math.min(...lows))
+  }
+ }
+ const pole=p.at(-11)-p.at(-21),side=Math.sign(pole)
+ if(Math.abs(pole)>=.08*p.at(-21)){
+  const pull=p.slice(-10).map(v=>side*(p.at(-11)-v))
+  if(Math.min(...pull)>=0&&Math.max(...pull)<=.5*Math.abs(pole)&&
+     highs[3]*side<highs[2]*side&&lows[3]*side<lows[2]*side&&pull[9]>pull[0]){
+   record(side>0?'Bull flag':'Bear flag',Math.max(...highs.slice(2)),Math.min(...lows.slice(2)))
+  }
  }
  return out
 }
