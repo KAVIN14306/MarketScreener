@@ -903,6 +903,34 @@ function patternPlot(prices,level,large=false){
  const color=prices.at(-1)>=level?'#13b995':'#e45a79'
  return '<svg role="img" aria-label="Closing prices and pattern boundary" viewBox="0 0 480 148" style="display:block;width:'+(large?'100%;max-width:680px':'108px')+';margin:auto"><line x1="8" x2="470" y1="'+y(level)+'" y2="'+y(level)+'" stroke="currentColor" opacity=".65" stroke-dasharray="10 7" stroke-width="'+(large?1:4)+'"/><polyline fill="none" stroke="'+color+'" stroke-linejoin="round" stroke-width="'+(large?2:6)+'" points="'+points+'"/><circle cx="468" cy="'+y(prices.at(-1))+'" r="5" fill="'+color+'"/></svg>'
 }
+function compareScans(before,after){
+ const group=rows=>{
+  const map=new Map()
+  for(const r of rows){
+   const k=r[0]+'|'+r[1]
+   if(!map.has(k))map.set(k,[])
+   map.get(k).push(r)
+  }
+  return map
+ }
+ const a=group(before),b=group(after),out=[]
+ for(const key of new Set([...a.keys(),...b.keys()])){
+  const old=a.get(key),now=b.get(key),[s,f]=key.split('|')
+  const x=old?.[0],y=now?.[0]
+  const move=x?.[3]>0&&y?.[3]>0?+(100*(y[3]/x[3]-1)).toFixed(2):null
+  const add=(kind,name,from,to)=>out.push([s,f,kind,name,from,to,move,x?.[2]||'—',y?.[2]||'—'])
+  if(!x||!y||x[5]==='Unavailable'||y[5]==='Unavailable'){
+   add('Not comparable','—',x?.[5]||'Not scanned',y?.[5]||'Not scanned');continue
+  }
+  const names=new Set([...old,...now].filter(r=>r[6]!=null).map(r=>r[4]))
+  if(!names.size)add('Unchanged','—','No match','No match')
+  for(const name of names){
+   const prev=old.find(r=>r[4]===name),next=now.find(r=>r[4]===name)
+   add(!prev?'New':!next?'Ended':prev[5]!==next[5]?'Changed':'Unchanged',name,prev?.[5]||'—',next?.[5]||'—')
+  }
+ }
+ return out
+}
 function patternBatch(anchor,daily,d,loadCloses){
  const pane=document.createElement('details')
  anchor.after(pane)
@@ -953,11 +981,46 @@ function patternBatch(anchor,daily,d,loadCloses){
  archive.innerHTML='<select aria-label="Saved scan history" style="max-width:100%"></select><small>Last 20 completed scans in this browser · IST</small>'
  status.before(archive)
  const historyPick=archive.firstElementChild,storageKey='orbit.pattern.scans.v1'
+ const diff=document.createElement('details')
+ diff.innerHTML='<summary>Compare saved scans</summary><div class=row><select aria-label="Earlier scan" style="max-width:100%"></select><select aria-label="Later scan" style="max-width:100%"></select><select aria-label="Change type"><option>Changes only</option><option>All rows</option><option>New</option><option>Changed</option><option>Ended</option><option>Unchanged</option><option>Not comparable</option></select><button disabled>Export comparison</button></div><p></p><div style="overflow:auto;max-height:360px"></div>'
+ archive.after(diff)
+ const [earlier,later,kind]=diff.querySelectorAll('select'),exportDiff=diff.querySelector('button')
+ function showDiff(){
+  const note=diff.querySelector('p'),output=diff.lastElementChild
+  output.replaceChildren();exportDiff.disabled=true
+  if(history.length<2){note.textContent='Complete two scans to compare their results.';return}
+  if(+earlier.value<=+later.value){note.textContent='Choose an earlier scan before the later one.';return}
+  const first=history[+earlier.value],last=history[+later.value]
+  const all=compareScans(first.rows,last.rows)
+  const list=all.filter(r=>kind.selectedIndex===0?['New','Changed','Ended'].includes(r[2]):kind.selectedIndex===1||r[2]===kind.value)
+  note.textContent=['New','Changed','Ended','Unchanged','Not comparable'].map(k=>k+' '+all.filter(r=>r[2]===k).length).join(' · ')
+  const titles=['Stock','Interval','Change','Pattern','Before','After','Close move %','Earlier bar','Later bar']
+  if(!list.length){output.textContent='No rows in this view.';return}
+  output.innerHTML=dataTable(titles,prettyRows(list))
+  output.querySelectorAll('tbody tr').forEach((tr,i)=>{
+   if(list[i][6])tr.cells[6].classList.add(list[i][6]>0?'up':'down')
+  })
+  exportDiff.disabled=false
+  exportDiff.onclick=()=>wideCSV('orbit-comparison-'+first.time+'-'+last.time,titles,list)
+ }
+ diff.onchange=showDiff
  let history=[],exportDate=d.date
  try{history=JSON.parse(localStorage.getItem(storageKey)||'[]').filter(x=>Array.isArray(x.rows)&&typeof x.symbols==='string').slice(0,20)}catch{}
  function historyMenu(){
+  const previous=[earlier,later].map(el=>el.selectedOptions[0]?.dataset.time)
   historyPick.replaceChildren(new Option('View saved scan…',''))
   history.forEach((x,i)=>historyPick.add(new Option(new Date(x.time).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' · '+x.symbols.split(',').slice(0,2).join(', ')+(x.symbols.split(',').length>2?'…':''),String(i))))
+  for(const [i,el] of [earlier,later].entries()){
+   el.replaceChildren()
+   history.forEach((scan,j)=>{
+    const opt=new Option((i?'To':'From')+' · '+historyPick.options[j+1].text,j)
+    opt.dataset.time=scan.time
+    el.add(opt)
+   })
+   const keep=history.findIndex(x=>String(x.time)===previous[i])
+   el.selectedIndex=diff.open&&keep>=0&&previous[0]!==previous[1]?keep:Math.min(1-i,history.length-1)
+  }
+  showDiff()
  }
  historyMenu()
  function keys(data){
@@ -1558,7 +1621,7 @@ function initAlerts(){
  setInterval(checkDailyLists,900000)
 }
 if(typeof document!=='undefined')initAlerts()
-if(typeof module!=='undefined')module.exports={grade,listEvents,orbitPatterns,patternBars}
+if(typeof module!=='undefined')module.exports={grade,listEvents,orbitPatterns,patternBars,compareScans}
 function quoteDate(stamp){
  const m=/^(\d{2})-([A-Za-z]{3})-(\d{4})/.exec(stamp)
  if(!m)return ''

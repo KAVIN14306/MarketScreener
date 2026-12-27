@@ -1,5 +1,16 @@
 const {listEvents,grade}=require('./radar')
 const assert=require('node:assert/strict')
+const {compareScans}=require('./radar')
+{
+ const old=['ABC','Daily','2026-12-21',100,'Hammer','Forming',101]
+ const next=['ABC','Daily','2026-12-22',102,'Hammer','Break up',101]
+ const absent=['ABC','Daily','—',null,'—','Unavailable',null]
+ const none=['ABC','Daily','2026-12-22',102,'—','No match',null]
+ assert.deepEqual(compareScans([old],[next])[0].slice(2,7),['Changed','Hammer','Forming','Break up',2])
+ for(const [a,b,k] of [[none,next,'New'],[old,none,'Ended'],[old,old,'Unchanged'],[old,absent,'Not comparable'],[absent,next,'Not comparable']])
+  assert.equal(compareScans([a],[b])[0][2],k)
+ assert.equal(compareScans([],[next])[0][2],'Not comparable')
+}
 const {orbitPatterns}=require('./radar')
 const {patternBars}=require('./radar')
 const dayBars=Array.from({length:75},(_,i)=>['2026-12-22 '+new Date(Date.UTC(2026,11,22,9,15+i*5)).toISOString().slice(11,16),0,0,0,i+1])
