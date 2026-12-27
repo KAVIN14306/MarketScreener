@@ -52,6 +52,7 @@ async function radarPage(i){
  'Growth + strength':(r,f)=>f[4]>=20&&f[5]>=25&&f[1]>=15&&r[9]>=80,
  'Liquid penny':(r,f)=>r[1]<50&&r[4]>=100000&&f[1]>0&&f[3]!=null&&f[3]<=1,
  'Stage + candle':r=>!!d.candleSetups?.[r[0]],
+ 'Chart patterns':()=>true,
  'RSI 14':r=>Number.isFinite(r[10]),
  '52-week range':r=>rangePosition(r)!=null,
  'All symbols':()=>true
@@ -112,6 +113,18 @@ async function radarPage(i){
  rsi.innerHTML='<div class=row><select id=rsMode aria-label="RSI condition"><option>Below</option><option>Breaking below</option><option>Crossing up</option><option>Above</option></select><label>RSI level <input id=rsLevel type=number min=1 max=99 value=30 style="width:75px"></label><button id=rsExport>Export RSI</button></div><div class=row id=rsBands></div><p id=rsInfo role=status></p>'
  let priorRS=null,loadingRS=false
  let historyPromise
+ const patternDesk=document.createElement('div')
+ volume.before(patternDesk)
+ patternDesk.innerHTML='<div class=row><select id=ptName aria-label="Pattern"><option>All patterns</option><option>Double bottom</option><option>Double top</option><option>Ascending triangle</option><option>Descending triangle</option><option>Symmetrical triangle</option></select><select id=ptState aria-label="Status"><option>All states</option><option>Forming</option><option>Break up</option><option>Break down</option></select><button id=ptCsv>Export CSV</button></div><div class=row id=ptStats></div><details><summary>How Orbit finds patterns</summary>Daily closes only. Double turns require two local extremes 8–42 sessions apart, within 2%, and a 5% reversal. Triangles use three 10-session ranges with narrowing boundaries. Breaks compare the latest close with the prior pattern boundary. These are approximate matches.</details>'
+ function loadCloses(){
+  const dates=d.dates.filter(x=>x<=d.date).sort()
+  return historyPromise??=Promise.all([0,15,30,45,60].map(async back=>{
+   const end=dates.at(-1-back)
+   if(!end)return null
+   const part=await api('/day-baseline?date='+end)
+   return part.date===dates.at(-2-back)?part.rows:null
+  })).catch(()=>null)
+ }
  const momentum=document.createElement('div')
  volume.before(momentum)
  momentum.innerHTML='<div class=row><select id=moPreset aria-label="Momentum preset"><option>All stocks</option><option>Within 5% of high</option><option>Volume ≥ 2×</option><option>RSI 60–80</option><option>Positive 1M and 3M</option><option>Accelerating</option></select><select id=moSort aria-label="Momentum sort"><option>Orbit score</option><option>1M return</option><option>3M return</option><option>6M return</option></select><button id=moCsv>Export momentum</button></div><p>Orbit score · NSE percentile ranks weighted 30% each for 1M and 3M returns, 20% for 6M, 10% for volume vs 50 sessions and 10% for acceleration (3 × 1M minus 3M). Missing inputs leave the score blank. Returns use 21, 63 and 126 sessions.</p>'
@@ -195,11 +208,13 @@ async function radarPage(i){
   const isStage=$('rdScan').value==='Stage 2 runs'
   const isHistory=$('rdScan').value==='Stage 2 history'
   const isCandle=$('rdScan').value==='Stage + candle'
+  const patterns=$('rdScan').value==='Chart patterns'
+  patternDesk.hidden=!patterns
   candles.hidden=!isCandle
   historyDesk.hidden=!isHistory
   for(const id of ['rdRS','rdROE','rdSales','rdVol'])$(id).disabled=isHistory
   stages.hidden=!isStage
-  $('rdScan').parentElement.nextElementSibling.hidden=spikes||isDelivery||isRange||isRS||isMomentum||isFall||isPenny||isStrength||isStage||isHistory||isCandle
+  $('rdScan').parentElement.nextElementSibling.hidden=spikes||isDelivery||isRange||isRS||isMomentum||isFall||isPenny||isStrength||isStage||isHistory||isCandle||patterns
   if(isStrength)ratings??=strengthRanks(d.rows)
   request++
   const rows=[]
@@ -216,6 +231,46 @@ async function radarPage(i){
     continue
    }
    rows.push([r[0],grade(r),r[1],r[2],r[9],r[5],r[3],r[15],r[13],r[12],r[19],r[20],f[1],f[4],f[5]])
+  }
+  if(patterns){
+   const ticket=request
+   $('ptCsv').disabled=$('rdPrev').disabled=$('rdNext').disabled=true
+   $('rdCount').textContent='Checking daily closes…'
+   $('ptStats').replaceChildren()
+   $('rdRows').replaceChildren()
+   loadCloses().then(parts=>{
+    if(ticket!==request||!box.isConnected)return
+    if(!parts||parts.includes(null)){
+     historyPromise=null
+     $('rdCount').textContent='History unavailable. Change a filter to retry.'
+     return
+    }
+    const all=[],series=new Map()
+    for(const [s,,close] of rows){
+     const prices=recentCloses(parts,s,close)
+     if(!prices)continue
+     series.set(s,prices)
+     for(const [name,state,level] of orbitPatterns(prices)){
+      if($('ptName').selectedIndex&&$('ptName').value!==name)continue
+      all.push([s,name,state,close,level,+((close/level-1)*100).toFixed(2),daily[s][9]])
+     }
+    }
+    $('ptStats').innerHTML=pulseCards([['Scanned',series.size],['Skipped',rows.length-series.size],['Break up',all.filter(r=>r[2]==='Break up').length],['Break down',all.filter(r=>r[2]==='Break down').length]])
+    const list=all.filter(r=>!$('ptState').selectedIndex||$('ptState').value===r[2]).sort((a,b)=>Math.abs(a[5])-Math.abs(b[5]))
+    const labels=['Symbol','Pattern','Status','Close','Boundary','Distance %','RS']
+    $('ptCsv').disabled=!list.length
+    $('ptCsv').onclick=()=>wideCSV('orbit-patterns-'+d.date,labels,list)
+    const page=list.slice(offset,offset+100)
+    $('rdRows').innerHTML=dataTable([...labels,'64 closes'],prettyRows(page.map(r=>[...r,''])))
+    $('rdRows').querySelectorAll('tbody tr').forEach((tr,i)=>{
+     if(!page[i])return
+     tr.cells[7].innerHTML=trendLine(series.get(page[i][0]))
+     if(page[i][2]!=='Forming')tr.cells[2].classList.add(page[i][2]==='Break up'?'up':'down')
+    })
+    $('rdCount').textContent=list.length+' patterns · page '+(offset/100+1)
+    $('rdPrev').disabled=!offset;$('rdNext').disabled=offset+100>=list.length
+   })
+   return
   }
   if(isCandle){
    const cap=$('csRisk').value
@@ -308,12 +363,7 @@ async function radarPage(i){
     $('strExport').onclick=()=>wideCSV('orbit-strength-'+d.date,labels,list)
    }
    const dates=d.dates.filter(x=>x<=d.date).sort()
-   historyPromise??=Promise.all([0,15,30,45,60].map(async back=>{
-    const end=dates.at(-1-back)
-    if(!end)return null
-    const part=await api('/day-baseline?date='+end)
-    return part.date===dates.at(-2-back)?part.rows:null
-   })).catch(()=>null)
+   loadCloses()
    $('rsExport').disabled=!list.length
    $('rsExport').onclick=()=>wideCSV('orbit-rsi-'+d.date,labels,list)
    const page=list.slice(offset,offset+100)
@@ -746,6 +796,35 @@ function momentumRanks(rows){
  for(const r of data)scores.set(r[0],+ranks.reduce((v,m,i)=>v+m.get(r[i+1]),0).toFixed(1))
  return scores
 }
+function orbitPatterns(prices){
+ const out=[],p=prices.slice(0,-1),last=prices.at(-1)
+ for(const sign of [1,-1]){
+  const y=p.map(v=>sign*v),turns=[]
+  for(let i=3;i<y.length-3;i++){
+   if(y[i]<y[i-1]&&y[i]===Math.min(...y.slice(i-3,i+4)))turns.push(i)
+  }
+  const b=turns.pop()
+  if(b==null||p.length-b>16)continue
+  for(const a of turns.reverse()){
+   if(b-a<8||b-a>42||Math.abs(p[b]/p[a]-1)>.02)continue
+   const neck=Math.max(...y.slice(a+1,b))
+   if(neck-Math.max(y[a],y[b])<.05*p[a]||Math.min(...y.slice(a),sign*last)<Math.min(y[a],y[b]))continue
+   if(Math.max(...y.slice(b))>neck)continue
+   out.push([sign>0?'Double bottom':'Double top',sign*last>neck?(sign>0?'Break up':'Break down'):'Forming',sign*neck])
+   break
+  }
+ }
+ const blocks=[0,10,20].map(i=>p.slice(-30).slice(i,i+10))
+ const [a,b,c]=blocks.map(x=>Math.max(...x)),[l,m,n]=blocks.map(x=>Math.min(...x))
+ const falling=a>b&&b>c&&a/c>1.02,rising=l<m&&m<n&&n/l>1.02
+ const flat=(x,y,z)=>Math.max(x,y,z)/Math.min(x,y,z)<=1.01
+ const name=falling&&rising?'Symmetrical triangle':falling&&flat(l,m,n)?'Descending triangle':rising&&flat(a,b,c)?'Ascending triangle':null
+ if(name&&a-l>b-m&&b-m>c-n&&c>n&&c-n<.75*(a-l)){
+  const hi=falling?c:Math.max(a,b,c),lo=rising?n:Math.min(l,m,n)
+  out.push([name,last>hi?'Break up':last<lo?'Break down':'Forming',last>(hi+lo)/2?hi:lo])
+ }
+ return out
+}
 function recentCloses(parts,symbol,close){
  if(parts?.length!==5)return null
  const chunks=parts.map(part=>part?.[symbol]?.[3])
@@ -1143,7 +1222,7 @@ function initAlerts(){
  setInterval(checkDailyLists,900000)
 }
 if(typeof document!=='undefined')initAlerts()
-if(typeof module!=='undefined')module.exports={grade,listEvents}
+if(typeof module!=='undefined')module.exports={grade,listEvents,orbitPatterns}
 function quoteDate(stamp){
  const m=/^(\d{2})-([A-Za-z]{3})-(\d{4})/.exec(stamp)
  if(!m)return ''

@@ -1,5 +1,18 @@
 const {listEvents,grade}=require('./radar')
 const assert=require('node:assert/strict')
+const {orbitPatterns}=require('./radar')
+const turns=Array(64).fill(105)
+turns[31]=100
+turns[41]=110
+turns[54]=101
+turns[63]=111
+assert.deepEqual(orbitPatterns(turns),[['Double bottom','Break up',110]])
+assert.deepEqual(orbitPatterns(turns.map(x=>210-x)),[['Double top','Break down',100]])
+assert.deepEqual(orbitPatterns(Array(64).fill(50)),[])
+for(const [name,up,down] of [['Ascending',3,0],['Descending',0,3],['Symmetrical',3,3]]){
+ const path=Array(33).fill(100).concat([0,1,2].flatMap(i=>[90+i*up,110-i*down,...Array(8).fill(100)]),100)
+ assert.equal(orbitPatterns(path).at(-1)[0],name+' triangle')
+}
 const r=['TEST',110,5,55,2000,2,2,4,8,100,29,'Breakout','Bull','Yes',255,49,104,110,80,110,108]
 assert.equal(grade(r),100)
 assert.equal(listEvents([r],['TEST'],[true,true,true,true,true,true]).length,4)
