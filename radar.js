@@ -44,6 +44,7 @@ async function radarPage(i){
  'Breakdown':()=>true,
  'Relative strength':()=>true,
  'Stage 2 runs':r=>r[13]==='Yes',
+ 'Stage 2 history':()=>true,
  'Momentum':()=>true,
  'Momentum acceleration':r=>r[6]>0&&r[7]>0&&r[6]*4>r[7]&&r[5]>1&&r[1]>=.9*r[17]&&r[17]>0,
  'Trend template':r=>r[13]==='Yes'&&r[18]>0&&r[1]>=1.3*r[18]&&r[1]>=.75*r[17]&&r[9]>=70,
@@ -63,6 +64,12 @@ async function radarPage(i){
  $('qualityDesk').before(volume)
  volume.innerHTML='<div class=row><select aria-label="Volume average" id=vPeriod><option value="21">Prior 21 sessions</option><option value="50">Prior 50 sessions</option></select><select id=vMove aria-label="Price direction"><option>All moves</option><option>Up</option><option>Down</option><option>Flat</option></select><button id=vExport>Export spikes</button></div><div class=row id=vBands></div><p>Daily NSE volume vs previous sessions. Direction uses the price change. Select a symbol for the latest completed 15-minute bar.</p><div id=vDetails role=status></div>'
  const batch=volumeBatch(volume)
+ const historyDesk=document.createElement('section')
+ volume.before(historyDesk)
+ const days=d.entryDates||[]
+ const options=days.map(day=>'<option>'+day+'</option>').join('')
+ historyDesk.innerHTML='<div class=row><label>Entry from <select id=hFrom>'+options+'</select></label><label>Through <select id=hTo>'+options+'</select></label><select id=hResult aria-label="21-session outcome"><option>All outcomes</option><option>21D gain</option><option>21D loss</option><option>21D unavailable</option></select><button id=hCSV>Export CSV</button></div><div class=row id=hStats></div><p>Includes exits and repeat entries. '+days.length+' possible entry days after 222 warm-up sessions. Returns use unadjusted closes through each stock’s last observation. T+21 requires a close on the 21st subsequent cached session. Snapshot filters are off.</p>'
+ $('hTo').selectedIndex=days.length-1
  const stages=document.createElement('div')
  volume.before(stages)
  stages.innerHTML='<div class=row id=stageStats></div><div class=row><select id=runAge aria-label="Stage duration"><option>All runs</option><option>Entered latest session</option><option>Last 5 sessions</option><option>Last 20 sessions</option><option>Entry unknown</option></select><select id=runSort aria-label="Stage order"><option>Newest first</option><option>Highest return</option><option>Strongest RS</option></select><label><input type=checkbox id=runBreak> Breakouts only</label><button id=runExport>Export runs</button></div><p>Close above 50, 150 and 200-session averages in descending order, with a rising 200-session average. Uses up to 260 unadjusted NSE closes. A + marks a minimum duration. Returns use the first observed close of the run, including when entry predates available history.</p>'
@@ -183,8 +190,11 @@ async function radarPage(i){
   const isStrength=$('rdScan').value==='Relative strength'
   strength.hidden=!isStrength
   const isStage=$('rdScan').value==='Stage 2 runs'
+  const isHistory=$('rdScan').value==='Stage 2 history'
+  historyDesk.hidden=!isHistory
+  for(const id of ['rdRS','rdROE','rdSales','rdVol'])$(id).disabled=isHistory
   stages.hidden=!isStage
-  $('rdScan').parentElement.nextElementSibling.hidden=spikes||isDelivery||isRange||isRS||isMomentum||isFall||isPenny||isStrength||isStage
+  $('rdScan').parentElement.nextElementSibling.hidden=spikes||isDelivery||isRange||isRS||isMomentum||isFall||isPenny||isStrength||isStage||isHistory
   if(isStrength)ratings??=strengthRanks(d.rows)
   request++
   const rows=[]
@@ -308,6 +318,25 @@ async function radarPage(i){
     if(n!=null)tr.cells[1].style.background='linear-gradient(90deg,'+(n<30?'#e8963d66':n>70?'#15b29366':'#5881e366')+' '+n+'%,transparent 0)'
    })
    $('rdCount').textContent=list.length+' matches · page '+(offset/100+1)
+   $('rdPrev').disabled=!offset;$('rdNext').disabled=offset+100>=list.length
+   return
+  }
+  if(isHistory){
+   const from=$('hFrom').value,to=$('hTo').value,q=$('rdQuery').value.trim().toUpperCase()
+   const all=(d.stageEntries||[]).filter(r=>r[0].includes(q)&&r[1]>=from&&r[1]<=to)
+   const resolved=all.filter(r=>r[7]!=null)
+   const wins=resolved.filter(r=>r[7]>0).length
+   $('hStats').innerHTML=!days.length?'Insufficient session history':from>to?'Choose an end date on or after the start date':pulseCards([['Entries',all.length],['Stocks',new Set(all.map(r=>r[0])).size],['T+21 observed',resolved.length],['Positive at T+21',resolved.length?(100*wins/resolved.length).toFixed(1)+'%':'—']])
+   const list=all.filter(r=>[true,r[7]>0,r[7]<0,r[7]==null][$('hResult').selectedIndex]).sort((a,b)=>b[1].localeCompare(a[1])||a[0].localeCompare(b[0]))
+   const labels=['Symbol','Entry','Entry close','Last seen','Move %','Best %','Worst %','T+21 %']
+   $('hCSV').disabled=!list.length
+   $('hCSV').onclick=()=>wideCSV('orbit-entries-'+from+'-'+to,labels,list)
+   const page=list.slice(offset,offset+100)
+   $('rdRows').innerHTML=dataTable(labels,prettyRows(page))
+   $('rdRows').querySelectorAll('tbody tr').forEach((tr,i)=>{
+    for(const j of [4,5,6,7])if(page[i]?.[j])tr.cells[j].classList.add(page[i][j]>0?'up':'down')
+   })
+   $('rdCount').textContent=list.length+' entries · page '+(offset/100+1)
    $('rdPrev').disabled=!offset;$('rdNext').disabled=offset+100>=list.length
    return
   }

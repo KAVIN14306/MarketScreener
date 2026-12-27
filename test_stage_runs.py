@@ -6,6 +6,18 @@ assert run([100]*222+[105,103])==[222,2,True,105,-1.9,0.0,-1.9]
 assert run([100]*222+[105,90]) is None
 assert run([50]*200) is None
 print('Stage windows passed')
+from insights import stage_entries
+values=[100]*222+[105,90]+[100]*20
+ds=list(map(str,range(len(values))))
+calendar={day:i for i,day in enumerate(ds)}
+calendar.update(enumerate(ds))
+def events(n):
+ return stage_entries('ABC',[(0,0,0,x) for x in values[:n]],ds[:n],calendar)
+assert not events(222)
+assert events(223)[0][7] is None
+assert events(244)[0]==['ABC','222',105,'243',-4.76,0,-14.29,-4.76]
+calendar['221']=219
+assert not events(223)
 from history_cache import matches_day
 import datetime as dt
 assert not matches_day(b'SYMBOL,SERIES,DATE1\nABC,EQ,24-Dec-2026',dt.date(2026,12,25))

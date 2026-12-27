@@ -55,6 +55,23 @@ def stage_run(bars,dates):
  run=closes[start:]
  return [dates[start],len(run),start>221,run[0],change(run[-1],run[0]),change(max(run),run[0]),change(min(run),run[0])]
 
+def stage_entries(symbol,bars,dates,sessions):
+ if len(bars)<223:return []
+ c=[b[3] for b in bars]
+ previous=None
+ events=[]
+ positions={day:i for i,day in enumerate(dates)}
+ for i in range(222,len(c)+1):
+  active=c[i-1]>sum(c[i-50:i])/50>sum(c[i-150:i])/150>sum(c[i-200:i])/200>sum(c[i-222:i-22])/200
+  day=dates[i-1]
+  if active and previous is False and c[i-1]>0 and sessions.get(day,0)==sessions.get(dates[i-2],-2)+1:
+   base=c[i-1]
+   forward=c[i-1:]
+   idx=positions.get(sessions.get(sessions[day]+21))
+   events.append([symbol,day,base,dates[-1],change(c[-1],base),change(max(forward),base),change(min(forward),base),change(c[idx],base) if idx is not None else None])
+  previous=active
+ return events
+
 def equity(end):
  files=sorted((dt.datetime.strptime(f.stem[-8:],'%d%m%Y').date(),f) for f in cash_files(cache))
  dates=[str(d) for d,f in files]
@@ -71,7 +88,11 @@ def equity(end):
  scores={v:round(100*i/(len(ranked)-1),1) for i,v in enumerate(ranked)} if len(ranked)>1 else {}
  for r in rows:r[9]=scores.get(r[8])
  runs={r[0]:stage_run(series[r[0]],seen[r[0]]) for r in rows if r[13]=='Yes'}
- return dict(date=date,dates=dates,rows=rows,stageRuns=runs)
+ window=[x for x in dates if x<=date][-260:]
+ sessions={x:i for i,x in enumerate(window)}
+ sessions.update(enumerate(window))
+ entries=[event for s in series for event in stage_entries(s,series[s],seen[s],sessions)]
+ return dict(date=date,dates=dates,rows=rows,stageRuns=runs,stageEntries=entries,entryDates=window[222:])
 
 def volume_mean(bars,n):
  if len(bars)<=n:return None
