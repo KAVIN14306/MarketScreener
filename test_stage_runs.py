@@ -18,6 +18,15 @@ assert events(223)[0][7] is None
 assert events(244)[0]==['ABC','222',105,'243',-4.76,0,-14.29,-4.76]
 calendar['221']=219
 assert not events(223)
+from insights import candle_setup
+bars=[(105,106,99,100),(99,110,98,108)]
+row=[None]*11+['Breakout','Bull','Yes']
+assert candle_setup(bars,row,True)==[['Breakout','Bullish engulfing'],110,98,12,10.91,134]
+assert candle_setup(bars,row,False)[0]==['Breakout']
+row[11]='Range'
+assert not candle_setup(bars,row,False)
+row[13]='No'
+assert not candle_setup(bars,row,True)
 from history_cache import matches_day
 import datetime as dt
 assert not matches_day(b'SYMBOL,SERIES,DATE1\nABC,EQ,24-Dec-2026',dt.date(2026,12,25))

@@ -51,7 +51,7 @@ async function radarPage(i){
  'Darvas-style breakout':r=>r[11]==='Breakout'&&r[5]>=1.5&&r[13]==='Yes',
  'Growth + strength':(r,f)=>f[4]>=20&&f[5]>=25&&f[1]>=15&&r[9]>=80,
  'Liquid penny':(r,f)=>r[1]<50&&r[4]>=100000&&f[1]>0&&f[3]!=null&&f[3]<=1,
- 'Stage + candle':r=>r[13]==='Yes'&&(r[12]==='Hammer'||r[11]==='Breakout'),
+ 'Stage + candle':r=>!!d.candleSetups?.[r[0]],
  'RSI 14':r=>Number.isFinite(r[10]),
  '52-week range':r=>rangePosition(r)!=null,
  'All symbols':()=>true
@@ -66,6 +66,9 @@ async function radarPage(i){
  const batch=volumeBatch(volume)
  const historyDesk=document.createElement('section')
  volume.before(historyDesk)
+ const candles=document.createElement('div')
+ volume.before(candles)
+ candles.innerHTML='<div class=row><select id=csType aria-label="Candle pattern"><option>All patterns</option><option>Breakout</option><option>Hammer</option><option>Bullish engulfing</option></select><label>Max risk % <input id=csRisk type=number min=0 max=100 step=0.1 placeholder="Any" style="width:6em"></label><button id=csExport>Export CSV</button></div><div class=row id=csStats></div><p>Daily candle high = trigger · Low = stop · 2R = trigger plus twice the range. Risk is measured from the trigger, before costs or slippage. Patterns can overlap.</p>'
  const days=d.entryDates||[]
  const options=days.map(day=>'<option>'+day+'</option>').join('')
  historyDesk.innerHTML='<div class=row><label>Entry from <select id=hFrom>'+options+'</select></label><label>Through <select id=hTo>'+options+'</select></label><select id=hResult aria-label="21-session outcome"><option>All outcomes</option><option>21D gain</option><option>21D loss</option><option>21D unavailable</option></select><button id=hCSV>Export CSV</button></div><div class=row id=hStats></div><p>Includes exits and repeat entries. '+days.length+' possible entry days after 222 warm-up sessions. Returns use unadjusted closes through each stock’s last observation. T+21 requires a close on the 21st subsequent cached session. Snapshot filters are off.</p>'
@@ -191,10 +194,12 @@ async function radarPage(i){
   strength.hidden=!isStrength
   const isStage=$('rdScan').value==='Stage 2 runs'
   const isHistory=$('rdScan').value==='Stage 2 history'
+  const isCandle=$('rdScan').value==='Stage + candle'
+  candles.hidden=!isCandle
   historyDesk.hidden=!isHistory
   for(const id of ['rdRS','rdROE','rdSales','rdVol'])$(id).disabled=isHistory
   stages.hidden=!isStage
-  $('rdScan').parentElement.nextElementSibling.hidden=spikes||isDelivery||isRange||isRS||isMomentum||isFall||isPenny||isStrength||isStage||isHistory
+  $('rdScan').parentElement.nextElementSibling.hidden=spikes||isDelivery||isRange||isRS||isMomentum||isFall||isPenny||isStrength||isStage||isHistory||isCandle
   if(isStrength)ratings??=strengthRanks(d.rows)
   request++
   const rows=[]
@@ -211,6 +216,27 @@ async function radarPage(i){
     continue
    }
    rows.push([r[0],grade(r),r[1],r[2],r[9],r[5],r[3],r[15],r[13],r[12],r[19],r[20],f[1],f[4],f[5]])
+  }
+  if(isCandle){
+   const cap=$('csRisk').value
+   const setups=rows.map(([s])=>[s,...d.candleSetups[s]]).filter(r=>cap===''||r[5]<=Number(cap))
+   const type=$('csType')
+   $('csStats').innerHTML=d.candleSetups?pulseCards(Array.from(type.options,(o,i)=>[o.value,i?setups.filter(r=>r[1].includes(o.value)).length:setups.length])):'Candle data unavailable'
+   const list=setups.filter(r=>!type.selectedIndex||r[1].includes(type.value)).sort((a,b)=>a[5]-b[5]).map(([s,t,...rest])=>[s,t.join(' + '),...rest,daily[s][1],daily[s][9],daily[s][5]])
+   const labels=['Symbol','Pattern','Trigger','Stop','Risk ₹','Risk %','2R level','Close','RS','Vol ×']
+   $('csExport').disabled=!list.length
+   $('csExport').onclick=()=>wideCSV('orbit-candles-'+d.date,labels,list)
+   const page=list.slice(offset,offset+100)
+   $('rdRows').innerHTML=dataTable(labels,prettyRows(page))
+   $('rdRows').querySelectorAll('tbody tr').forEach((tr,i)=>{
+    if(!page[i])return
+    tr.cells[2].classList.add('up')
+    tr.cells[3].classList.add('down')
+    tr.cells[5].style.background='linear-gradient(90deg,#edaa4655 '+Math.min(100,page[i][5]*10)+'%,transparent 0)'
+   })
+   $('rdCount').textContent=list.length+' setups · lowest risk first · page '+(1+offset/100)
+   $('rdPrev').disabled=!offset;$('rdNext').disabled=offset+100>=list.length
+   return
   }
   if(isRS||isMomentum||isStrength){
    if(isRS){

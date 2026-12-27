@@ -72,6 +72,19 @@ def stage_entries(symbol,bars,dates,sessions):
   previous=active
  return events
 
+def candle_setup(bars,row,consecutive):
+ if row[13]!='Yes':return
+ o,h,l,c=bars[-1][:4]
+ if not 0<l<h or not l<=min(o,c)<=max(o,c)<=h:return
+ patterns=[]
+ if row[11]=='Breakout':patterns.append('Breakout')
+ if row[12]=='Hammer':patterns.append('Hammer')
+ if consecutive and len(bars)>1:
+  po,_,_,pc=bars[-2][:4]
+  if po>pc>0 and c>o and o<=pc and c>=po and (o<pc or c>po):
+   patterns.append('Bullish engulfing')
+ if patterns:return [patterns,h,l,round(h-l,2),round(100*(h-l)/h,2),round(h+2*(h-l),2)]
+
 def equity(end):
  files=sorted((dt.datetime.strptime(f.stem[-8:],'%d%m%Y').date(),f) for f in cash_files(cache))
  dates=[str(d) for d,f in files]
@@ -92,7 +105,12 @@ def equity(end):
  sessions={x:i for i,x in enumerate(window)}
  sessions.update(enumerate(window))
  entries=[event for s in series for event in stage_entries(s,series[s],seen[s],sessions)]
- return dict(date=date,dates=dates,rows=rows,stageRuns=runs,stageEntries=entries,entryDates=window[222:])
+ setups={}
+ for row in rows:
+  s=row[0]
+  setup=candle_setup(series[s],row,len(window)>1 and seen[s][-2:]==window[-2:])
+  if setup:setups[s]=setup
+ return dict(date=date,dates=dates,rows=rows,stageRuns=runs,stageEntries=entries,entryDates=window[222:],candleSetups=setups)
 
 def volume_mean(bars,n):
  if len(bars)<=n:return None
