@@ -2,7 +2,7 @@ function pairedSession(date,expiry,scope,weekday){
  return (scope==='all'||(scope==='expiry'?date===expiry:date!==expiry))&&
   (weekday===''||new Date(date+'T00:00:00Z').getUTCDay()===Number(weekday))
 }
-function pairedDay(call,put,start,end,side,fees,stop,target,report=()=>{},slip=0){
+function pairedDay(call,put,start,end,side,fees,stop,target,report=()=>{},slip=0,lock=0,floor=0,path=[]){
  if(!call.rows?.length||!put.rows?.length){
   report('No session bars',[!call.rows?.length?'CE':'',!put.rows?.length?'PE':''].filter(Boolean).join(' + '),start)
   return
@@ -10,7 +10,7 @@ function pairedDay(call,put,start,end,side,fees,stop,target,report=()=>{},slip=0
  if(!call.lot||call.lot!==put.lot){report('Lot mismatch','CE + PE',start);return}
  const minutes=t=>Number(t.slice(0,2))*60+Number(t.slice(3))
  const legs=[call,put].map(d=>new Map(d.rows.map(r=>[minutes(r[0].slice(-5)),r[4]])))
- let entry
+ let entry,armed=false
  for(let t=minutes(start);t<=minutes(end);t++){
   const premium=legs[0].get(t)+legs[1].get(t)
   if(!Number.isFinite(premium)){
@@ -20,9 +20,37 @@ function pairedDay(call,put,start,end,side,fees,stop,target,report=()=>{},slip=0
   }
   if(entry===undefined){entry=premium;continue}
   const pnl=Math.round(((premium-entry)*side*call.lot-fees-4*slip*call.lot)*100)/100
-  const reason=stop&&pnl<=-stop?'Stop':target&&pnl>=target?'Target':t===minutes(end)?'Time':''
+  if(lock>0&&pnl>=lock)armed=true
+  const reason=armed&&pnl<=floor?'Profit lock':stop&&pnl<=-stop?'Stop':target&&pnl>=target?'Target':t===minutes(end)?'Time':''
+  path.push([String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0'),pnl,armed,reason])
   if(reason)return [money(entry),money(premium),Math.floor(t/60)+':'+String(t%60).padStart(2,'0'),reason,pnl]
  }
+}
+function pairPath(out,paths,floor){
+ if(!paths.size)return
+ const pane=document.createElement('section')
+ pane.innerHTML='<div class=row><h3>Minute P&amp;L</h3><select aria-label="Inspect trading session"></select><button>Export minutes</button></div><div class=equityPlot></div><input type=range aria-label="Inspect minute" min=0 style="width:100%"><strong></strong><p></p>'
+ out.append(pane)
+ const pick=pane.querySelector('select'),slider=pane.querySelector('input')
+ for(const date of paths.keys())pick.add(new Option(date,date))
+ pick.onchange=()=>{
+  const data=paths.get(pick.value),values=data.map(r=>r[1]),first=data.findIndex(r=>r[2])
+  const lo=Math.min(0,...values),hi=Math.max(0,...values)
+  const x=i=>12+576*i/Math.max(1,data.length-1),y=v=>158-140*(v-lo)/(hi-lo||1)
+  const line=(v,i,color)=>'<line x1="'+x(i)+'" x2="588" y1="'+y(v)+'" y2="'+y(v)+'" stroke="'+color+'" stroke-dasharray="5 4"/>'
+  pane.querySelector('.equityPlot').innerHTML='<svg viewBox="0 0 600 175" style="width:100%" role="img" aria-label="Net profit by minute">'+line(0,0,'#899ab0')+(first<0?'':line(floor,first,'#e8a03e'))+'<polyline stroke="#19ae9a" stroke-width="2" fill="none" points="'+values.map((v,i)=>x(i)+','+y(v)).join(' ')+'"/><circle r="5" fill="#e8a03e"/></svg>'
+  slider.max=String(data.length-1)
+  slider.value=slider.max
+  slider.oninput=()=>{
+   const i=+slider.value,[time,pnl,on,reason]=data[i],dot=pane.querySelector('circle')
+   dot.setAttribute('cx',x(i));dot.setAttribute('cy',y(pnl))
+   pane.querySelector('strong').textContent=time+' IST · ₹'+money(pnl)+(on?' · Lock active':'')+(reason?' · '+reason:'')
+  }
+  slider.oninput()
+  pane.querySelector('p').textContent='Peak ₹'+money(Math.max(...values))+' · Low ₹'+money(Math.min(...values))+(first<0?'':' · Lock activated at '+data[first][0]+' IST · Amber line ₹'+money(floor))
+  pane.querySelector('button').onclick=()=>wideCSV('orbit-pnl-'+pick.value,['Date','IST','Net INR','Lock active','Exit'],data.map(r=>[pick.value,...r]))
+ }
+ pick.onchange()
 }
 function archiveLab(){
  $('body').innerHTML=`<section><h3>Expired options · local archive</h3><div class=row>
@@ -50,7 +78,9 @@ function archiveLab(){
    <select id=pairScope aria-label="Session type"><option value=all>All sessions</option><option value=expiry>Expiry only</option><option value=other>Exclude expiry</option></select>
    <select id=pairWeek aria-label="Trading weekday"><option value="">All weekdays</option><option value=1>Monday</option><option value=2>Tuesday</option><option value=3>Wednesday</option><option value=4>Thursday</option><option value=5>Friday</option></select>
    <label>Slippage per fill (points) <input id=pairSlip type=number min=0 step=0.05 value=0 style="width:85px"></label>
+   </div><div class=row><label>Activate lock at ₹ <input type=number min=0 id=pairLock value=0 style="width:95px"></label><label>Exit below or at ₹ <input type=number min=0 id=pairFloor value=0 style="width:95px"></label>
    <button id=atest>Run test</button></div>
+   <p>Zero activation disables profit lock. Once active, the pair exits at the first minute close at or below the floor. Actual profit can be lower.</p>
    <small>Four fills per pair. Stops and targets use net P&amp;L after round-trip fees and slippage. Enter your own costs. Zero assumes no cost.</small>
    <details><summary>Supplement missing test minutes · licensed CSV</summary>
    <p>Use Minute replay library format. Existing broker bars take priority. CSV prices checked against daily NSE range. Verify lot size independently for absent sessions. Applies to this test panel only. Rechecking the archive clears the import.</p>
@@ -165,7 +195,9 @@ function archiveLab(){
     if(!Number.isFinite(slip)||slip<0)return out.textContent='Enter a non-negative slippage value.'
     const dates=[...new Set(rows.map(r=>r[0]))].filter(date=>pairedSession(date,expiry,scope,weekday)).sort()
     if(!dates.length)return out.textContent='No archived sessions match these filters.'
-    const daily=[],costs=[]
+    const daily=[],costs=[],paths=new Map()
+    const lock=$('pairLock').valueAsNumber,floor=$('pairFloor').valueAsNumber
+    if(![lock,floor].every(v=>Number.isFinite(v)&&v>=0)||(lock?floor>=lock:floor!==0))return out.textContent='Use a non-negative floor below activation, or set both values to zero.'
     if(!start||!end||start>=end||strikes.includes('')||params.slice(1).some(n=>n<0||!Number.isFinite(n)))return out.textContent='Check strikes, times and costs.'
     e.target.disabled=true
     let results=[],total=0,skip=0
@@ -183,8 +215,10 @@ function archiveLab(){
        if(ref[3]&&!broker.rows)throw Error('Broker data unavailable')
        return supplementDay(broker,item,ref)
       }))
-      const result=pairedDay(...legs,start,end,...params,(reason,leg,time)=>skipped.push([date,leg,time,reason]),slip)
+      const path=[]
+      const result=pairedDay(...legs,start,end,...params,(reason,leg,time)=>skipped.push([date,leg,time,reason]),slip,lock,floor,path)
       if(!result){skip++;continue}
+      paths.set(date,path)
       daily.push([date,1,result[4]])
       costs.push(4*slip*legs[0].lot+params[1])
       total+=result[4];results.push([date,...result.slice(0,4),money(result[4]),legs.reduce((n,l)=>n+(l.added||0),0)])
@@ -199,8 +233,10 @@ function archiveLab(){
     summary.innerHTML=pulseCards([['Win rate',daily.length?(100*daily.filter(r=>r[2]>0).length/daily.length).toFixed(1)+'%':'—'],['Total costs ₹',money(costs.reduce((a,b)=>a+b,0))],['Test coverage',daily.length+' / '+dates.length]])
     const config=document.createElement('p')
     config.textContent=(params[0]<0?'Short':'Long')+' · '+strikes[0]+' CE + '+strikes[1]+' PE · '+start+'–'+end+' IST · ₹'+params[1]+' fees per pair · '+slip+' points per fill'
+    if(lock)config.textContent+=' · Activate ₹'+lock+' · Floor ₹'+floor
     summary.prepend(config)
     out.prepend(summary)
+    pairPath(out,paths,floor)
     const performance=document.createElement('div')
     out.append(performance)
     performancePanel(performance,daily,expiry)

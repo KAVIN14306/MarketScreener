@@ -7,6 +7,13 @@ const a=[date+' 09:15',12,14,11,12,2],b=[date+' 09:16',14,15,10,11,1]
 const broker={lot:65,rows:[a]},item={lot:65,date,strike:25000,type:'PE',rows:[a,b]}
 const extra=scope.verifiedSupplement(item,ref,broker)
 scope.money=n=>n.toFixed(2)
+const lockLeg={lot:10,rows:[10,14,9,15].map((v,i)=>[date+' 09:'+(15+i),v,v,v,v,1])}
+const trace=[]
+const locked=scope.pairedDay(lockLeg,lockLeg,'09:15','09:18',1,0,0,0,undefined,0,60,30,trace)
+assert.equal(locked[3],'Profit lock')
+assert.equal(locked[4],-20)
+assert.equal(trace.length,2)
+assert.equal(scope.pairedDay(lockLeg,lockLeg,'09:15','09:18',1,0,0,0,undefined,0,90,30)[3],'Time')
 const complete={lot:65,rows:[a,b]}
 assert.equal(scope.pairedDay(complete,complete,'09:15','09:16',-1,10,0,0,undefined,.25)[4],55)
 assert.equal(scope.pairedSession(date,date,'expiry','3'),true)
