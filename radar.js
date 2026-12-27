@@ -68,6 +68,7 @@ async function radarPage(i){
  let reference
  penny.insertAdjacentHTML('beforeend','<select id=pnReview aria-label="Financial review"><option>All outcomes</option><option>Incomplete ratios</option><option>Returned to profit</option><option>Loss narrowed</option><option>Loss widened</option><option>Needs more data</option></select><p id=pnReviewNote></p>')
  penny.insertAdjacentHTML('beforeend','<label><input id=pnRef type=checkbox checked> Include TradingView, Screener.in and company filings</label><p id=pnSource></p>')
+ $('pnReview').add(new Option('P/E reported N/A'))
  const falls=document.createElement('div')
  volume.before(falls)
  falls.innerHTML='<div class=row id=fallBands></div><div class=row><label><input type=checkbox id=fallBand> Also include lower-band closes</label><label><input type=checkbox id=fallPrice> Exclude below ₹20</label><label>Min shares <input type=number min=0 step=1 id=fallShares value=0 style="width:110px"></label><button id=fallSave>Save filters</button><button id=fallCsv>Export declines</button><small id=fallStatus role=status></small></div><p>Daily NSE closes · Volume multiple vs 50 previous sessions. Band labels require a broker lower limit from the same date. A close at the limit does not establish a locked order book. Counts include the price and volume filters but exclude extra band matches.</p>'
@@ -252,8 +253,12 @@ async function radarPage(i){
     const {f,pe,used,missing,context,source}=applyEarnings(s,r[1],d.date,merged,basis,extra)
     return [s,r[1],r[2],r[23],pe,f[1],f[3],f[4],f[5],r[13],r[9],f[0],pennyQuality(pe,f),used.join(' '),missing.join(' '),...financialReview(missing,context),...fyContext(r[1],context),extra?.eps,extra?.period,extra?.quarter,source,extra?.checked]
    }).sort((a,b)=>b[3]-a[3])
+   for(const row of list){
+    const check=$('pnRef').checked?reference?.earningsReview?.[row[0]]?.check:null
+    row.push(...(check||[null,null,null,null,null]))
+   }
    const good=list.filter(r=>r[12]==='Pass'),review=$('pnReview')
-   const selected=(strict?good:list).filter(r=>!review.selectedIndex||(review.selectedIndex===1?r[12]==='Incomplete':review.selectedIndex===5?!!r[18]:r[15]===review.value))
+   const selected=(strict?good:list).filter(r=>!review.selectedIndex||(review.selectedIndex===1?r[12]==='Incomplete':review.selectedIndex===5?!!r[18]:review.selectedIndex===6?r[30]==='N/A'&&r[4]==null:r[15]===review.value))
    $('pnReviewNote').textContent=list.filter(r=>r[15]==='Returned to profit').length+' returned to profit · '+list.filter(r=>r[18]).length+' need more data. Profit changes use annual net income in ₹ crore. EPS uses TradingView. Equity uses annual statements first, then TradingView. Clear Fundamentals only to inspect incomplete records.'
    $('pnStatus').textContent='NSE P/E · '+(pePending?'loading…':peData?.date||'unavailable')+' · '+eligible.length+' price and volume matches · '+good.length+' pass · '+list.filter(r=>r[12]==='Incomplete').length+' incomplete'
    $('pnSource').textContent=(eligible.length-stocks.length)+' funds excluded · '+list.filter(r=>r[13]||r[28]).length+' supplemented · TradingView '+(reference?.stale?'stale ':'')+(reference?.retrieved||'unavailable')+'. TTM P/E and latest FY ratios may differ in period or definition from primary data.'
@@ -261,6 +266,8 @@ async function radarPage(i){
    labels.push('Annual outcome','Profit change ₹ cr','Ratio limits','Unresolved','Basis FY')
    labels.push('FY income ₹ cr','FY income source','FY sales ₹ cr','TV FY EPS','Close / FY EPS')
    labels.push('Screener.in EPS','EPS basis','Last reported quarter','Additional source fields','Source checked')
+   labels.push('Stock Analysis PE','Listing','Reported net income','PE checked','PE source')
+   if(review.selectedIndex===6)$('pnReviewNote').textContent='Stock Analysis reported no P/E and negative net income on the check date. Select a badge to inspect the source. Enable supplements and clear Fundamentals only to see all reviewed stocks.'
    if(review.selectedIndex===5){
     $('pnReviewNote').textContent='Annual context only. TradingView FY EPS can cover a different period from the primary filing. Annual ratios do not replace trailing P/E.'
    }
@@ -271,6 +278,15 @@ async function radarPage(i){
    $('rdRows').querySelectorAll('tbody tr').forEach((tr,i)=>{
     tr.cells[12].style.cssText='color:white;background:'+({Pass:'#087564',Incomplete:'#815320',Fail:'#744058'})[page[i][12]]
     if(page[i][15])tr.cells[0].append(document.createElement('br'),document.createTextNode(page[i][15]))
+    if(page[i][30]==='N/A'&&page[i][4]==null){
+     const badge=document.createElement('a')
+     badge.href='https://stockanalysis.com/quote/'+(page[i][31]==='BSE 500179'?'bom/500179':'nse/'+encodeURIComponent(page[i][0]))+'/statistics/'
+     badge.target='_blank';badge.rel='noopener noreferrer'
+     badge.textContent='N/A · '+page[i][31]
+     badge.title='Stock Analysis · '+page[i][33]+' · Net income '+page[i][32]
+     badge.style.cssText='display:inline-block;background:#64354a;color:#fff;padding:5px 8px;border-radius:6px;white-space:nowrap'
+     tr.cells[4].replaceChildren(badge)
+    }
     if(Number.isFinite(page[i][25])){
      const link=document.createElement('a')
      link.href='https://www.screener.in/company/'+encodeURIComponent(page[i][0])+'/'
