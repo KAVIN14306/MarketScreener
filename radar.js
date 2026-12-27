@@ -122,6 +122,42 @@ async function radarPage(i){
  patternDesk.querySelector('details').append(' Channels and wedges use fitted highs and lows across four five-bar blocks. Flags require an 8% move over ten bars followed by a ten-bar pullback of at most half the move. Dashed line = tested boundary. Select a chart to enlarge it.')
  $('ptName').insertAdjacentHTML('beforebegin','<select id=ptFrame aria-label="Chart timeframe"><option value="daily">Daily · 64 sessions</option><option value="weekly">Weekly · 52 weeks</option></select>')
  const periodNote=document.createElement('p')
+ const compare=document.createElement('section')
+ compare.innerHTML='<div class=row><strong>Compare timeframes</strong><input aria-label="Compare symbol" placeholder="NSE symbol" maxlength="25" style="width:140px"><button>Compare</button></div><small>One stock · Angel One intraday bars in IST · Monthly from daily history. Minimum 31 bars. Daily scan filters do not apply.</small><div role=status style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:10px;margin-top:10px"></div>'
+ patternDesk.prepend(compare)
+ const ticker=compare.querySelector('input'),grid=compare.querySelector('[role=status]')
+ let revision=0
+ ticker.oninput=e=>{e.stopPropagation();revision++;grid.replaceChildren()}
+ ticker.onkeydown=e=>{if(e.key==='Enter')compare.querySelector('button').click()}
+ compare.querySelector('button').onclick=()=>{
+  const s=ticker.value.trim().toUpperCase(),run=++revision
+  if(!Object.hasOwn(daily,s)){grid.textContent='Enter a symbol from the NSE snapshot.';return}
+  grid.replaceChildren()
+  const fetchBars=frame=>api('/studio?frame='+frame+'&s='+encodeURIComponent(s)).then(x=>x.rows)
+  const intraday=fetchBars(5)
+  for(const frame of [5,15,30,60,0]){
+   const card=document.createElement('div'),heading=document.createElement('strong'),info=document.createElement('div')
+   card.style.cssText='padding:12px;border:1px solid #8295ac55;border-radius:12px;background:#8295ac0a'
+   heading.textContent=s+' · '+(frame?frame+' min':'Monthly')
+   info.textContent='Loading…'
+   card.append(heading,info);grid.append(card)
+   ;(frame?intraday:fetchBars(0)).then(rows=>{
+    if(run!==revision)return
+    const bars=patternBars(rows,frame)
+    if(bars.length<31){info.textContent=bars.length+' bars · need 31';return}
+    const prices=bars.map(r=>r[1]),matches=orbitPatterns(prices)
+    info.textContent=bars.at(-1)[0]+' · ₹'+prices.at(-1).toFixed(2)+' · '+bars.length+' bars'
+    card.insertAdjacentHTML('beforeend',matches.length?patternPlot(prices,matches[0][2],true):trendLine(prices))
+    if(!matches.length)card.append('No match')
+    for(const [name,state,level] of matches){
+     const line=document.createElement('div')
+     line.textContent=name+' · '+state+' · ₹'+level.toFixed(2)
+     if(state!=='Forming')line.className=state==='Break up'?'up':'down'
+     card.append(line)
+    }
+   }).catch(()=>{if(run===revision)info.textContent='History unavailable'})
+  }
+ }
  patternDesk.querySelector('details').before(periodNote)
  const preview=document.createElement('div')
  patternDesk.querySelector('details').append(' Triple turns use three pivots within 2%. Head and shoulders requires a central extreme at least 3% beyond both shoulders. Pennants narrow after an 8% move. Broadening formations expand across four five-bar blocks.')
@@ -298,11 +334,18 @@ async function radarPage(i){
      button.setAttribute('aria-label','Inspect '+symbol+' '+name)
      button.innerHTML=patternPlot(prices,level)
      button.onclick=()=>{
+      const inspect=document.createElement('button')
+      inspect.textContent='Compare timeframes'
+      inspect.onclick=()=>{
+       ticker.value=symbol
+       compare.querySelector('button').click()
+       compare.scrollIntoView({block:'start'})
+      }
       const caption=document.createElement('strong'),hide=document.createElement('button')
       caption.textContent=symbol+' · '+name+' · '+state+' · Close ₹'+close+' · Boundary ₹'+level
       hide.textContent='Close chart'
       hide.onclick=()=>preview.replaceChildren()
-      preview.replaceChildren(caption,hide)
+      preview.replaceChildren(caption,hide,inspect)
       preview.insertAdjacentHTML('beforeend',patternPlot(prices,level,true))
       const timeline=document.createElement('div')
       timeline.style.cssText='display:flex;justify-content:space-between;max-width:680px;margin:auto;font-variant-numeric:tabular-nums'
@@ -854,6 +897,34 @@ function patternPlot(prices,level,large=false){
  const color=prices.at(-1)>=level?'#13b995':'#e45a79'
  return '<svg role="img" aria-label="Closing prices and pattern boundary" viewBox="0 0 480 148" style="display:block;width:'+(large?'100%;max-width:680px':'108px')+';margin:auto"><line x1="8" x2="470" y1="'+y(level)+'" y2="'+y(level)+'" stroke="currentColor" opacity=".65" stroke-dasharray="10 7" stroke-width="'+(large?1:4)+'"/><polyline fill="none" stroke="'+color+'" stroke-linejoin="round" stroke-width="'+(large?2:6)+'" points="'+points+'"/><circle cx="468" cy="'+y(prices.at(-1))+'" r="5" fill="'+color+'"/></svg>'
 }
+function patternBars(rows,frame,now=Date.now()){
+ const map=new Map()
+ for(const [stamp,,,,close] of rows){
+  if(!Number.isFinite(close)||close<=0)continue
+  if(!frame){
+   const month=stamp.slice(0,7)
+   if(month<new Date(now+19800000).toISOString().slice(0,7))map.set(month,close)
+   continue
+  }
+  const start=Date.parse(stamp.slice(0,10)+'T09:15:00+05:30')
+  const minute=(Date.parse(stamp.replace(' ','T')+':00+05:30')-start)/60000
+  if(!(minute>=0&&minute<375)||minute%5||start+(minute+5)*60000>now)continue
+  const base=minute-minute%frame
+  const key=start+base*60000
+  if(!map.has(key))map.set(key,new Map())
+  map.get(key).set(minute-base,close)
+ }
+ if(!frame)return [...map].slice(-64)
+ const result=[]
+ for(const [start,group] of map){
+  const date=new Date(start+19800000).toISOString()
+  const span=Math.min(frame,930-Number(date.slice(11,13))*60-Number(date.slice(14,16)))
+  if(start+span*60000>now)continue
+  if(group.size!==span/5){result.length=0;continue}
+  result.push([date.slice(0,16).replace('T',' '),group.get(span-5)])
+ }
+ return result.slice(-64)
+}
 function orbitPatterns(prices){
  const out=[],p=prices.slice(0,-1),last=prices.at(-1)
  for(const sign of [1,-1]){
@@ -1329,7 +1400,7 @@ function initAlerts(){
  setInterval(checkDailyLists,900000)
 }
 if(typeof document!=='undefined')initAlerts()
-if(typeof module!=='undefined')module.exports={grade,listEvents,orbitPatterns}
+if(typeof module!=='undefined')module.exports={grade,listEvents,orbitPatterns,patternBars}
 function quoteDate(stamp){
  const m=/^(\d{2})-([A-Za-z]{3})-(\d{4})/.exec(stamp)
  if(!m)return ''

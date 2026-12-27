@@ -1,6 +1,15 @@
 const {listEvents,grade}=require('./radar')
 const assert=require('node:assert/strict')
 const {orbitPatterns}=require('./radar')
+const {patternBars}=require('./radar')
+const dayBars=Array.from({length:75},(_,i)=>['2026-12-22 '+new Date(Date.UTC(2026,11,22,9,15+i*5)).toISOString().slice(11,16),0,0,0,i+1])
+const endTime=Date.parse('2026-12-22T15:30:00+05:30')
+assert.equal(patternBars(dayBars,60,endTime).length,7)
+assert.equal(patternBars(dayBars,15,endTime).length,25)
+assert.equal(patternBars(dayBars,30,endTime).at(-1)[1],75)
+assert.equal(patternBars(dayBars,15,endTime-60000).length,24)
+assert.equal(patternBars(dayBars.filter((_,i)=>i!==70),15,endTime).length,1)
+assert.deepEqual(patternBars([['2026-11-30',0,0,0,88],...dayBars],0,endTime),[['2026-11',88]])
 for(const sign of [1,-1]){
  const mirror=x=>sign===1?x:220-x
  const three=Array(64).fill(106)

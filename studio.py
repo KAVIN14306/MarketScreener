@@ -108,7 +108,7 @@ def intraday(symbol,minutes):
   updated,rows=intraday_cache.get(symbol,(0,[]))
   if time.time()-updated>90:
    token=benchmarks[symbol][1] if symbol in benchmarks else next(x['token'] for x in master() if x['exch_seg']=='NSE' and x['symbol']==symbol+'-EQ')
-   raw=angel.call('get_candle_data',exchange='NSE',symboltoken=token,interval='FIVE_MINUTE',fromdate=str(now.date()-dt.timedelta(days=7))+' 09:15',todate=now.strftime('%Y-%m-%d %H:%M')).get('data')
+   raw=angel.call('get_candle_data',exchange='NSE',symboltoken=token,interval='FIVE_MINUTE',fromdate=str(now.date()-dt.timedelta(days=16))+' 09:15',todate=now.strftime('%Y-%m-%d %H:%M')).get('data')
    if raw:
     rows=sorted([[x[0][:16].replace('T',' '),*x[1:6]] for x in raw if '09:15'<=x[0][11:16]<'15:30'])
     updated=time.time()
