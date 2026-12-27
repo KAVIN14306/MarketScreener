@@ -85,6 +85,15 @@ def candle_setup(bars,row,consecutive):
    patterns.append('Bullish engulfing')
  if patterns:return [patterns,h,l,round(h-l,2),round(100*(h-l)/h,2),round(h+2*(h-l),2)]
 
+def week_ends(window):
+ weeks={}
+ for day in window:
+  date=dt.date.fromisoformat(day)
+  weeks[date-dt.timedelta(days=date.weekday())]=day
+ keys=list(weeks)[-52:]
+ if len(keys)!=52 or (keys[-1]-keys[0]).days!=357:return []
+ return [weeks[k] for k in keys]
+
 def equity(end):
  files=sorted((dt.datetime.strptime(f.stem[-8:],'%d%m%Y').date(),f) for f in cash_files(cache))
  dates=[str(d) for d,f in files]
@@ -110,7 +119,14 @@ def equity(end):
   s=row[0]
   setup=candle_setup(series[s],row,len(window)>1 and seen[s][-2:]==window[-2:])
   if setup:setups[s]=setup
- return dict(date=date,dates=dates,rows=rows,stageRuns=runs,stageEntries=entries,entryDates=window[222:],candleSetups=setups)
+ weekly={}
+ ends=week_ends(window)
+ if ends:
+  picks=set(ends)
+  for s in current:
+   closes=[bar[3] for day,bar in zip(seen[s],series[s]) if day in picks]
+   if len(closes)==52 and all(x>0 for x in closes):weekly[s]=closes
+ return dict(date=date,dates=dates,rows=rows,stageRuns=runs,stageEntries=entries,entryDates=window[222:],candleSetups=setups,weekly=weekly,weekEnds=ends)
 
 def volume_mean(bars,n):
  if len(bars)<=n:return None

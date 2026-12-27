@@ -29,4 +29,10 @@ row[13]='No'
 assert not candle_setup(bars,row,True)
 from history_cache import matches_day
 import datetime as dt
+from insights import week_ends
+mondays=[str(dt.date(2025,12,1)+dt.timedelta(weeks=i)) for i in range(53)]
+assert week_ends(mondays)==mondays[1:]
+assert not week_ends(mondays[:51])
+assert not week_ends(mondays[:30]+mondays[31:])
+assert week_ends(mondays+['2026-12-02'])[-1]=='2026-12-02'
 assert not matches_day(b'SYMBOL,SERIES,DATE1\nABC,EQ,24-Dec-2026',dt.date(2026,12,25))

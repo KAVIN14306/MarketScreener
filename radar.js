@@ -115,13 +115,16 @@ async function radarPage(i){
  let historyPromise
  const patternDesk=document.createElement('div')
  volume.before(patternDesk)
- patternDesk.innerHTML='<div class=row><select id=ptName aria-label="Pattern"><option>All patterns</option><option>Double bottom</option><option>Double top</option><option>Ascending triangle</option><option>Descending triangle</option><option>Symmetrical triangle</option></select><select id=ptState aria-label="Status"><option>All states</option><option>Forming</option><option>Break up</option><option>Break down</option></select><button id=ptCsv>Export CSV</button></div><div class=row id=ptStats></div><details><summary>How Orbit finds patterns</summary>Daily closes only. Double turns require two local extremes 8–42 sessions apart, within 2%, and a 5% reversal. Triangles use three 10-session ranges with narrowing boundaries. Breaks compare the latest close with the prior pattern boundary. These are approximate matches.</details>'
+ patternDesk.innerHTML='<div class=row><select id=ptName aria-label="Pattern"><option>All patterns</option><option>Double bottom</option><option>Double top</option><option>Ascending triangle</option><option>Descending triangle</option><option>Symmetrical triangle</option></select><select id=ptState aria-label="Status"><option>All states</option><option>Forming</option><option>Break up</option><option>Break down</option></select><button id=ptCsv>Export CSV</button></div><div class=row id=ptStats></div><details><summary>How Orbit finds patterns</summary>Each bar uses the last available close for its session or week. Double turns require two local extremes 8–42 bars apart, within 2%, and a 5% reversal. Triangles use three 10-session ranges with narrowing boundaries. Breaks compare the latest close with the prior pattern boundary. These are approximate matches.</details>'
  for(const name of ['Bull flag','Bear flag','Rising wedge','Falling wedge','Rising channel','Falling channel','Rectangle','Triple bottom','Triple top','Head and shoulders','Inverse head and shoulders','Broadening formation','Bull pennant','Bear pennant']){
   $('ptName').add(new Option(name,name))
  }
- patternDesk.querySelector('details').append(' Channels and wedges use fitted highs and lows across four five-session blocks. Flags require an 8% move over ten sessions followed by a ten-session pullback of at most half the move. Dashed line = tested boundary. Select a chart to enlarge it.')
+ patternDesk.querySelector('details').append(' Channels and wedges use fitted highs and lows across four five-bar blocks. Flags require an 8% move over ten bars followed by a ten-bar pullback of at most half the move. Dashed line = tested boundary. Select a chart to enlarge it.')
+ $('ptName').insertAdjacentHTML('beforebegin','<select id=ptFrame aria-label="Chart timeframe"><option value="daily">Daily · 64 sessions</option><option value="weekly">Weekly · 52 weeks</option></select>')
+ const periodNote=document.createElement('p')
+ patternDesk.querySelector('details').before(periodNote)
  const preview=document.createElement('div')
- patternDesk.querySelector('details').append(' Triple turns use three pivots within 2%. Head and shoulders requires a central extreme at least 3% beyond both shoulders. Pennants narrow after an 8% move. Broadening formations expand across four five-session blocks.')
+ patternDesk.querySelector('details').append(' Triple turns use three pivots within 2%. Head and shoulders requires a central extreme at least 3% beyond both shoulders. Pennants narrow after an 8% move. Broadening formations expand across four five-bar blocks.')
  const chips=document.createElement('div')
  chips.style.cssText='display:flex;overflow:auto;gap:6px;padding:8px 0'
  chips.setAttribute('aria-label','Pattern counts before status filter')
@@ -248,19 +251,22 @@ async function radarPage(i){
    preview.replaceChildren()
    chips.replaceChildren()
    $('ptCsv').disabled=$('rdPrev').disabled=$('rdNext').disabled=true
-   $('rdCount').textContent='Checking daily closes…'
+   const frame=$('ptFrame').value,weekly=frame==='weekly'
+   periodNote.textContent=weekly?'Weekly closes through '+d.date+' · Latest week may be incomplete. RS and stock filters use the daily snapshot.':'Daily closes through '+d.date
+   $('rdCount').textContent='Checking '+frame+' closes…'
    $('ptStats').replaceChildren()
    $('rdRows').replaceChildren()
-   loadCloses().then(parts=>{
+   const source=weekly?Promise.resolve(d.weekEnds?.length===52&&d.weekly?[]:null):loadCloses()
+   source.then(parts=>{
     if(ticket!==request||!box.isConnected)return
     if(!parts||parts.includes(null)){
      historyPromise=null
-     $('rdCount').textContent='History unavailable. Change a filter to retry.'
+     $('rdCount').textContent=weekly?'52 consecutive weeks unavailable. Select Daily.':'History unavailable. Change a filter to retry.'
      return
     }
     const all=[],series=new Map(),counts=new Map()
     for(const [s,,close] of rows){
-     const prices=recentCloses(parts,s,close)
+     const prices=weekly?d.weekly[s]:recentCloses(parts,s,close)
      if(!prices)continue
      series.set(s,prices)
      for(const [name,state,level] of orbitPatterns(prices)){
@@ -281,9 +287,9 @@ async function radarPage(i){
     const list=all.filter(r=>!$('ptState').selectedIndex||$('ptState').value===r[2]).sort((a,b)=>Math.abs(a[5])-Math.abs(b[5]))
     const labels=['Symbol','Pattern','Status','Close','Boundary','Distance %','RS']
     $('ptCsv').disabled=!list.length
-    $('ptCsv').onclick=()=>wideCSV('orbit-patterns-'+d.date,labels,list)
+    $('ptCsv').onclick=()=>wideCSV('orbit-patterns-'+frame+'-'+d.date,labels,list)
     const page=list.slice(offset,offset+100)
-    $('rdRows').innerHTML=dataTable([...labels,'64 closes'],prettyRows(page.map(r=>[...r,''])))
+    $('rdRows').innerHTML=dataTable([...labels,weekly?'52 weeks':'64 sessions'],prettyRows(page.map(r=>[...r,''])))
     $('rdRows').querySelectorAll('tbody tr').forEach((tr,i)=>{
      if(!page[i])return
      const [symbol,name,state,close,level]=page[i]
@@ -298,6 +304,15 @@ async function radarPage(i){
       hide.onclick=()=>preview.replaceChildren()
       preview.replaceChildren(caption,hide)
       preview.insertAdjacentHTML('beforeend',patternPlot(prices,level,true))
+      const timeline=document.createElement('div')
+      timeline.style.cssText='display:flex;justify-content:space-between;max-width:680px;margin:auto;font-variant-numeric:tabular-nums'
+      const axis=weekly?d.weekEnds:d.dates.filter(day=>day<=d.date).slice(-64)
+      for(const idx of [0,Math.floor(prices.length/2),prices.length-1]){
+       const tick=document.createElement('small')
+       tick.textContent=axis[idx]
+       timeline.append(tick)
+      }
+      preview.append(timeline)
       preview.scrollIntoView({block:'nearest'})
      }
      tr.cells[7].replaceChildren(button)
@@ -837,7 +852,7 @@ function patternPlot(prices,level,large=false){
  const y=v=>136-124*(v-lo)/(hi-lo||1)
  const points=prices.map((v,i)=>[8+460*i/(prices.length-1),y(v)].join(',')).join(' ')
  const color=prices.at(-1)>=level?'#13b995':'#e45a79'
- return '<svg role="img" aria-label="64 closes and pattern boundary" viewBox="0 0 480 148" style="display:block;width:'+(large?'100%;max-width:680px':'108px')+';margin:auto"><line x1="8" x2="470" y1="'+y(level)+'" y2="'+y(level)+'" stroke="currentColor" opacity=".65" stroke-dasharray="10 7" stroke-width="'+(large?1:4)+'"/><polyline fill="none" stroke="'+color+'" stroke-linejoin="round" stroke-width="'+(large?2:6)+'" points="'+points+'"/><circle cx="468" cy="'+y(prices.at(-1))+'" r="5" fill="'+color+'"/></svg>'
+ return '<svg role="img" aria-label="Closing prices and pattern boundary" viewBox="0 0 480 148" style="display:block;width:'+(large?'100%;max-width:680px':'108px')+';margin:auto"><line x1="8" x2="470" y1="'+y(level)+'" y2="'+y(level)+'" stroke="currentColor" opacity=".65" stroke-dasharray="10 7" stroke-width="'+(large?1:4)+'"/><polyline fill="none" stroke="'+color+'" stroke-linejoin="round" stroke-width="'+(large?2:6)+'" points="'+points+'"/><circle cx="468" cy="'+y(prices.at(-1))+'" r="5" fill="'+color+'"/></svg>'
 }
 function orbitPatterns(prices){
  const out=[],p=prices.slice(0,-1),last=prices.at(-1)
