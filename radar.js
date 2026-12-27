@@ -166,6 +166,7 @@ async function radarPage(i){
  chips.setAttribute('aria-label','Pattern counts before status filter')
  patternDesk.append(chips)
  patternDesk.append(preview)
+ const stopPatterns=patternBatch(compare,daily,d,loadCloses)
  function loadCloses(){
   const dates=d.dates.filter(x=>x<=d.date).sort()
   return historyPromise??=Promise.all([0,15,30,45,60].map(async back=>{
@@ -259,6 +260,7 @@ async function radarPage(i){
   const isHistory=$('rdScan').value==='Stage 2 history'
   const isCandle=$('rdScan').value==='Stage + candle'
   const patterns=$('rdScan').value==='Chart patterns'
+  if(!patterns)stopPatterns()
   patternDesk.hidden=!patterns
   candles.hidden=!isCandle
   historyDesk.hidden=!isHistory
@@ -896,6 +898,74 @@ function patternPlot(prices,level,large=false){
  const points=prices.map((v,i)=>[8+460*i/(prices.length-1),y(v)].join(',')).join(' ')
  const color=prices.at(-1)>=level?'#13b995':'#e45a79'
  return '<svg role="img" aria-label="Closing prices and pattern boundary" viewBox="0 0 480 148" style="display:block;width:'+(large?'100%;max-width:680px':'108px')+';margin:auto"><line x1="8" x2="470" y1="'+y(level)+'" y2="'+y(level)+'" stroke="currentColor" opacity=".65" stroke-dasharray="10 7" stroke-width="'+(large?1:4)+'"/><polyline fill="none" stroke="'+color+'" stroke-linejoin="round" stroke-width="'+(large?2:6)+'" points="'+points+'"/><circle cx="468" cy="'+y(prices.at(-1))+'" r="5" fill="'+color+'"/></svg>'
+}
+function patternBatch(anchor,daily,d,loadCloses){
+ const pane=document.createElement('details')
+ anchor.after(pane)
+ pane.innerHTML='<summary>Multi-stock pattern scan</summary><p>Enter up to 20 NSE symbols separated by commas. Each scan checks four intraday intervals, daily, weekly and monthly history. Filters below apply to this list only.</p><div class=row><input aria-label="Batch symbols" placeholder="RELIANCE, INFY" style="flex:1;min-width:130px"><button>Run scan</button><button disabled>Stop scan</button><button disabled>Export scan</button></div><div class=row><select aria-label="Scan interval"><option>All intervals</option></select><select aria-label="Scan result"><option>All results</option><option>Patterns only</option><option>Break up</option><option>Break down</option><option>Forming</option><option>Unavailable</option></select><progress value="0" max="1" aria-label="Scan progress"></progress></div><p role=status></p><div style="overflow:auto;max-height:440px"></div>'
+ pane.oninput=e=>e.stopPropagation()
+ const input=pane.querySelector('input'),[run,stop,save]=pane.querySelectorAll('button'),[frame,state]=pane.querySelectorAll('select')
+ const status=pane.querySelector('[role=status]'),meter=pane.querySelector('progress'),table=pane.lastElementChild
+ const frames=['5 min','15 min','30 min','60 min','Daily','Weekly','Monthly']
+ for(const f of frames)frame.add(new Option(f,f))
+ const labels=['Stock','Interval','Last bar','Close','Pattern','Status','Boundary']
+ let rows=[],job=0,controller,phase='Ready'
+ function draw(){
+  const list=rows.filter(r=>(!frame.selectedIndex||r[1]===frame.value)&&(!state.selectedIndex||(state.selectedIndex===1?r[6]!=null:r[5]===state.value)))
+  status.textContent=phase+' · '+meter.value+'/'+meter.max+' stocks · '+list.length+' rows shown · '+rows.filter(r=>r[5]==='Unavailable').length+' unavailable'
+  table.innerHTML=list.length?dataTable(labels,prettyRows(list)):''
+  table.querySelectorAll('tbody tr').forEach((tr,i)=>{
+   const result=list[i][5]
+   if(result.startsWith('Break'))tr.cells[5].classList.add(result==='Break up'?'up':'down')
+  })
+  save.disabled=!list.length
+  save.onclick=()=>wideCSV('orbit-multi-stock-'+d.date,labels,list)
+ }
+ frame.onchange=state.onchange=draw
+ function finish(message){
+  job++;controller?.abort();phase=message;run.disabled=input.disabled=false;stop.disabled=true;draw()
+ }
+ stop.onclick=()=>finish('Stopped')
+ run.onclick=async()=>{
+  const symbols=[...new Set(input.value.toUpperCase().split(/[,\s]+/).filter(Boolean))]
+  if(!symbols.length||symbols.length>20||symbols.some(s=>!Object.hasOwn(daily,s))){
+   status.textContent='Enter 1–20 symbols from the NSE snapshot.';return
+  }
+  const id=++job
+  const active=()=>id===job&&pane.isConnected
+  run.disabled=input.disabled=true;stop.disabled=false;rows=[];phase='Scanning'
+  meter.max=symbols.length;meter.value=0;draw()
+  const parts=await loadCloses()
+  for(const s of symbols){
+   if(!active())return
+   async function fetchRows(interval){
+    const ctl=controller=new AbortController(),timer=setTimeout(()=>ctl.abort(),60000)
+    try{
+     const res=await fetch('/studio?frame='+interval+'&s='+encodeURIComponent(s),{signal:ctl.signal,cache:'no-store'})
+     if(res.ok)return (await res.json()).rows||[]
+    }catch{}finally{clearTimeout(timer)}
+    return []
+   }
+   const intraday=await fetchRows(5)
+   if(!active())return
+   const monthly=await fetchRows(0)
+   if(!active())return
+   for(const f of frames){
+    const dailyFrame=f==='Daily'||f==='Weekly'
+    const bars=dailyFrame?null:patternBars(f==='Monthly'?monthly:intraday,parseInt(f)||0)
+    const prices=dailyFrame?(f==='Weekly'?d.weekly?.[s]:recentCloses(parts,s,daily[s][1])):bars.map(b=>b[1])
+    if(!prices||prices.length<31){rows.push([s,f,'—',null,'—','Unavailable',null]);continue}
+    const prefix=[s,f,dailyFrame?d.date:bars.at(-1)[0],+prices.at(-1).toFixed(2)]
+    const matches=orbitPatterns(prices)
+    if(!matches.length)rows.push([...prefix,'—','No match',null])
+    for(const match of matches)rows.push([...prefix,...match])
+   }
+   meter.value++;draw()
+   if(s!==symbols.at(-1))await new Promise(resolve=>setTimeout(resolve,1100))
+  }
+  if(active())finish('Complete')
+ }
+ return ()=>{if(run.disabled)finish('Stopped')}
 }
 function patternBars(rows,frame,now=Date.now()){
  const map=new Map()
