@@ -122,6 +122,7 @@ async function radarPage(i){
  patternDesk.querySelector('details').append(' Channels and wedges use fitted highs and lows across four five-bar blocks. Flags require an 8% move over ten bars followed by a ten-bar pullback of at most half the move. Dashed line = tested boundary. Select a chart to enlarge it.')
  $('ptName').insertAdjacentHTML('beforebegin','<select id=ptFrame aria-label="Chart timeframe"><option value="daily">Daily · 64 sessions</option><option value="weekly">Weekly · 52 weeks</option></select>')
  const periodNote=document.createElement('p')
+ $('ptFrame').insertAdjacentHTML('afterend','<select id=ptGroup aria-label="Stock group"><option value="all">All NSE</option><option value="fo">F&amp;O</option><option value="cash">Non-F&amp;O</option><option value="50">Nifty 50</option><option value="500">Nifty 500</option><option value="bank">Bank Nifty</option></select>')
  const compare=document.createElement('section')
  compare.innerHTML='<div class=row><strong>Compare timeframes</strong><input aria-label="Compare symbol" placeholder="NSE symbol" maxlength="25" style="width:140px"><button>Compare</button></div><small>One stock · Angel One intraday bars in IST · Monthly from daily history. Minimum 31 bars. Daily scan filters do not apply.</small><div role=status style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:10px;margin-top:10px"></div>'
  patternDesk.prepend(compare)
@@ -303,7 +304,10 @@ async function radarPage(i){
      return
     }
     const all=[],series=new Map(),counts=new Map()
-    for(const [s,,close] of rows){
+    const group=$('ptGroup').value
+    const selected=rows.filter(([s])=>group==='all'||(group==='fo'||group==='cash'?fo.size>0&&fo.has(s)===(group==='fo'):dir.members[s]?.slice(1).includes(group)))
+    if(group!=='all'&&!selected.length)periodNote.textContent+=' · No matching symbols. Check filters and membership data.'
+    for(const [s,,close] of selected){
      const prices=weekly?d.weekly[s]:recentCloses(parts,s,close)
      if(!prices)continue
      series.set(s,prices)
@@ -313,7 +317,7 @@ async function radarPage(i){
       all.push([s,name,state,close,level,+((close/level-1)*100).toFixed(2),daily[s][9]])
      }
     }
-    $('ptStats').innerHTML=pulseCards([['Scanned',series.size],['Skipped',rows.length-series.size],['Break up',all.filter(r=>r[2]==='Break up').length],['Break down',all.filter(r=>r[2]==='Break down').length]])
+    $('ptStats').innerHTML=pulseCards([['Scanned',series.size],['Skipped',selected.length-series.size],['Break up',all.filter(r=>r[2]==='Break up').length],['Break down',all.filter(r=>r[2]==='Break down').length]])
     for(const [name,count] of [['All patterns',[...counts.values()].reduce((a,b)=>a+b,0)],...[...counts].sort((a,b)=>b[1]-a[1])]){
      const chip=document.createElement('button'),active=$('ptName').value===name
      chip.textContent=name+' · '+count
@@ -325,7 +329,7 @@ async function radarPage(i){
     const list=all.filter(r=>!$('ptState').selectedIndex||$('ptState').value===r[2]).sort((a,b)=>Math.abs(a[5])-Math.abs(b[5]))
     const labels=['Symbol','Pattern','Status','Close','Boundary','Distance %','RS']
     $('ptCsv').disabled=!list.length
-    $('ptCsv').onclick=()=>wideCSV('orbit-patterns-'+frame+'-'+d.date,labels,list)
+    $('ptCsv').onclick=()=>wideCSV('orbit-patterns-'+group+'-'+frame+'-'+d.date,labels,list)
     const page=list.slice(offset,offset+100)
     $('rdRows').innerHTML=dataTable([...labels,weekly?'52 weeks':'64 sessions'],prettyRows(page.map(r=>[...r,''])))
     $('rdRows').querySelectorAll('tbody tr').forEach((tr,i)=>{
@@ -923,7 +927,7 @@ function patternBatch(anchor,daily,d,loadCloses){
    picker.add(new Option(name+' · '+(i+1)+'–'+Math.min(i+20,valid.length),String(batches.length-1)))
   }
  }
- let timer,prior=null,baseline=null,universe='',repeat=false
+ let timer,baseline=null,universe='',repeat=false
  const signalKey=r=>JSON.stringify([r[0],r[1],r[4],r[5]])
  const isNew=r=>r[6]!=null&&baseline?.has(r[0]+'|'+r[1])&&!baseline.has(signalKey(r))
  function schedule(){
@@ -939,11 +943,42 @@ function patternBatch(anchor,daily,d,loadCloses){
  auto.onchange=schedule
  fresh.onchange=draw
  function resetList(){
-  auto.checked=false;schedule();prior=baseline=null;rows=[];phase='Ready';meter.value=0;draw()
+  auto.checked=false;schedule();historyPick.value='';baseline=null;rows=[];phase='Ready';meter.value=0;draw()
  }
  picker.onchange=()=>{if(picker.value!==''){input.value=batches[+picker.value].join(', ');resetList()}}
  input.oninput=()=>{picker.value='';resetList()}
  let rows=[],job=0,controller,phase='Ready'
+ const archive=document.createElement('div')
+ archive.className='row'
+ archive.innerHTML='<select aria-label="Saved scan history" style="max-width:100%"></select><small>Last 20 completed scans in this browser · IST</small>'
+ status.before(archive)
+ const historyPick=archive.firstElementChild,storageKey='orbit.pattern.scans.v1'
+ let history=[],exportDate=d.date
+ try{history=JSON.parse(localStorage.getItem(storageKey)||'[]').filter(x=>Array.isArray(x.rows)&&typeof x.symbols==='string').slice(0,20)}catch{}
+ function historyMenu(){
+  historyPick.replaceChildren(new Option('View saved scan…',''))
+  history.forEach((x,i)=>historyPick.add(new Option(new Date(x.time).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' · '+x.symbols.split(',').slice(0,2).join(', ')+(x.symbols.split(',').length>2?'…':''),String(i))))
+ }
+ historyMenu()
+ function keys(data){
+  const result=new Set()
+  for(const r of data)if(r[5]!=='Unavailable'){
+   result.add(r[0]+'|'+r[1]);result.add(signalKey(r))
+  }
+  return result
+ }
+ historyPick.onchange=()=>{
+  if(!historyPick.value)return
+  const i=Number(historyPick.value),entry=history[i]
+  auto.checked=false;schedule();picker.value=''
+  input.value=universe=entry.symbols
+  rows=entry.rows;exportDate=entry.date
+  const older=history.slice(i+1).find(x=>x.symbols===universe)
+  baseline=older?keys(older.rows):null
+  meter.max=universe.split(',').length;meter.value=meter.max
+  frame.selectedIndex=state.selectedIndex=0;fresh.checked=false
+  phase='Saved snapshot · '+entry.date;draw()
+ }
  function draw(){
   const list=rows.filter(r=>(!fresh.checked||isNew(r))&&(!frame.selectedIndex||r[1]===frame.value)&&(!state.selectedIndex||(state.selectedIndex===1?r[6]!=null:r[5]===state.value)))
   status.textContent=phase+' · '+meter.value+'/'+meter.max+' stocks · '+list.length+' rows shown · '+rows.filter(r=>r[5]==='Unavailable').length+' unavailable'
@@ -955,16 +990,17 @@ function patternBatch(anchor,daily,d,loadCloses){
    if(result.startsWith('Break'))tr.cells[5].classList.add(result==='Break up'?'up':'down')
   })
   save.disabled=!list.length
-  save.onclick=()=>wideCSV('orbit-multi-stock-'+d.date,labels,list)
+  save.onclick=()=>wideCSV('orbit-multi-stock-'+exportDate,labels,list)
  }
  frame.onchange=state.onchange=draw
  function finish(message){
   if(message==='Complete'){
-   prior=new Set()
-   for(const r of rows)if(r[5]!=='Unavailable'){
-    prior.add(r[0]+'|'+r[1]);prior.add(signalKey(r))
-   }
+   history.unshift({rows,symbols:universe,date:d.date,time:Date.now()})
+   history=history.slice(0,20)
+   historyMenu()
+   try{localStorage.setItem(storageKey,JSON.stringify(history))}catch{archive.lastElementChild.textContent='Storage unavailable · Session only'}
   }else auto.checked=false
+  historyPick.disabled=false
   job++;controller?.abort();phase=message;run.disabled=input.disabled=picker.disabled=false;stop.disabled=true;draw();schedule()
  }
  stop.onclick=()=>finish('Stopped')
@@ -976,7 +1012,9 @@ function patternBatch(anchor,daily,d,loadCloses){
   }
   const id=++job,old=rows
   picker.disabled=true
-  baseline=universe===symbols.join(',')?prior:null
+  historyPick.disabled=true;historyPick.value='';exportDate=d.date
+  const latest=history.find(x=>x.symbols===symbols.join(','))
+  baseline=latest?keys(latest.rows):null
   universe=symbols.join(',')
   const intradayOnly=repeat&&baseline&&phase==='Complete'
   const active=()=>id===job&&pane.isConnected
