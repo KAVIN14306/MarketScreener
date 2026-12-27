@@ -642,6 +642,45 @@ function gapBounds(rows){
   known.reduce((n,r)=>n+Math.max(0,375-r[14]),0),
   known.reduce((n,r)=>n+Math.min(375,r[14])-r[3],0)]
 }
+function recoveryQueue(rows,day,side,mode){
+ const groups=new Map(),items=[]
+ for(const r of rows){
+  if(day&&day!==r[0]||side&&side!==r[2]||!(r[3]>0&&r[3]<375&&Number.isInteger(r[14])&&r[14]>r[3]))continue
+  const delta=Number.isFinite(r[6])&&Number.isFinite(r[7])?r[7]-r[6]:null
+  const type=delta===null?'Unknown':delta>0?'Above NSE':delta<0?'Below NSE':'Equal'
+  if(mode&&mode!==type)continue
+  const bound=Math.min(375,r[14])-r[3]
+  items.push([r[0],r[1],r[2],r[3],r[6],r[7],delta,type,bound])
+  const key=r[1]+'|'+r[2]
+  if(!groups.has(key))groups.set(key,[r[1],r[2],[],0,0])
+  const g=groups.get(key)
+  g[2].push(r[0]);g[3]+=bound;g[4]+=Number(delta>0)
+ }
+ const contracts=[...groups.values()].sort((a,b)=>b[2].length-a[2].length||b[3]-a[3]||a[0]-b[0]).map(([strike,right,days,max,above],i)=>[1+Math.floor(i/10),strike,right,days.length,days.sort().join(' | '),max,above])
+ return {items,contracts}
+}
+function reviewMinutes(el,rows){
+ const pane=document.createElement('details')
+ pane.innerHTML='<summary>Review partial minutes</summary><p>Short sessions below the execution limit. A volume mismatch alone cannot identify missing candles. Check above-NSE totals before adding trades. Batches group up to ten contracts for review.</p><div class=row><select aria-label="Volume comparison"><option value="">All volumes</option><option>Above NSE</option><option>Below NSE</option><option>Equal</option><option>Unknown</option></select><select aria-label="Review side"><option value="">CE + PE</option><option>CE</option><option>PE</option></select><select aria-label="Review layout"><option>By session</option><option>By contract</option></select><button>Export review</button></div><div class=row></div><div style="max-height:330px;overflow:auto"></div>'
+ el.after(pane)
+ const [volume,side,layout]=pane.querySelectorAll('select'),save=pane.querySelector('button'),table=pane.lastElementChild
+ const symbol=$('asym').value.trim().toUpperCase(),expiry=$('aexp').value
+ let day=''
+ function draw(){
+  const {items,contracts}=recoveryQueue(rows,day,side.value,volume.value)
+  pane.firstElementChild.textContent='Review partial minutes · '+items.length+' sessions · '+contracts.length+' contracts'
+  table.previousElementSibling.innerHTML=pulseCards([['Below NSE',items.filter(x=>x[6]<0).length],['Above NSE',items.filter(x=>x[6]>0).length],['Review batches',Math.ceil(contracts.length/10)]])
+  const grouped=layout.selectedIndex===1
+  const labels=grouped?['Batch','Strike','Side','Sessions','Dates','Max extra minutes','Above NSE']:['Session','Strike','Side','Bars','NSE volume','Saved volume','Difference','Volume check','Max extra minutes']
+  const list=grouped?contracts:items
+  table.innerHTML=list.length?dataTable(labels,list):'No matching sessions.'
+  if(!grouped)table.querySelectorAll('tbody tr').forEach((tr,i)=>{if(items[i][6]>0)tr.cells[7].classList.add('down')})
+  save.disabled=!list.length
+  save.onclick=()=>wideCSV('orbit-review-'+symbol+'-'+expiry,['Symbol','Expiry',...labels],list.map(r=>[symbol,expiry,...r]))
+ }
+ pane.onchange=draw
+ return selected=>{day=selected;draw()}
+}
 function recoveryPanel(panel,rows){
  const el=document.createElement('section')
  panel.prepend(el)
@@ -670,7 +709,9 @@ function recoveryPanel(panel,rows){
  const summary=sessionSummary(rows)
  const bounds=document.createElement('div')
  $('coverageCards').after(bounds)
+ const updateReview=reviewMinutes(bounds,rows)
  function showBounds(day){
+  updateReview(day)
   const values=gapBounds(rows.filter(r=>!day||r[0]===day))
   const labels=['Short sessions','At trade limit','Review possible','Unknown / conflict','Min idle minutes','Max extra minutes']
   bounds.innerHTML='<h3>Recovery bounds · '+safeText(day||'All dates')+'</h3>'+pulseCards(labels.map((k,i)=>[k,values[i].toLocaleString('en-IN')]))+
