@@ -1,11 +1,19 @@
-function pairedDay(call,put,start,end,side,fees,stop,target){
- if(!call.lot||call.lot!==put.lot||!call.rows||!put.rows)return
+function pairedDay(call,put,start,end,side,fees,stop,target,report=()=>{}){
+ if(!call.rows?.length||!put.rows?.length){
+  report('No session bars',[!call.rows?.length?'CE':'',!put.rows?.length?'PE':''].filter(Boolean).join(' + '),start)
+  return
+ }
+ if(!call.lot||call.lot!==put.lot){report('Lot mismatch','CE + PE',start);return}
  const minutes=t=>Number(t.slice(0,2))*60+Number(t.slice(3))
  const legs=[call,put].map(d=>new Map(d.rows.map(r=>[minutes(r[0].slice(-5)),r[4]])))
  let entry
  for(let t=minutes(start);t<=minutes(end);t++){
   const premium=legs[0].get(t)+legs[1].get(t)
-  if(!Number.isFinite(premium))return
+  if(!Number.isFinite(premium)){
+   const missing=legs.flatMap((leg,i)=>Number.isFinite(leg.get(t))?[]:[i?'PE':'CE'])
+   report('Missing minute',missing.join(' + '),String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0'))
+   return
+  }
   if(entry===undefined){entry=premium;continue}
   const pnl=(premium-entry)*side*call.lot-fees
   const reason=stop&&pnl<=-stop?'Stop':target&&pnl>=target?'Target':t===minutes(end)?'Time':''
@@ -147,6 +155,7 @@ function archiveLab(){
     if(!start||!end||start>=end||strikes.includes('')||params.slice(1).some(n=>n<0||!Number.isFinite(n)))return out.textContent='Check strikes, times and costs.'
     e.target.disabled=true
     let results=[],total=0,skip=0
+    const skipped=[]
     for(const date of new Set(rows.map(r=>r[0]))){
      if(!out.isConnected)return
      out.textContent='Checking '+date
@@ -160,12 +169,29 @@ function archiveLab(){
        if(ref[3]&&!broker.rows)throw Error('Broker data unavailable')
        return supplementDay(broker,item,ref)
       }))
-      const result=pairedDay(...legs,start,end,...params)
+      const result=pairedDay(...legs,start,end,...params,(reason,leg,time)=>skipped.push([date,leg,time,reason]))
       if(!result){skip++;continue}
       total+=result[4];results.push([date,...result.slice(0,4),money(result[4]),legs.reduce((n,l)=>n+(l.added||0),0)])
-     }catch{skip++}
+     }catch(err){
+      skip++
+      const known=['Broker data unavailable','Lot mismatch','Session mismatch','CSV outside NSE daily range','Execution count exceeded','Volume exceeds NSE total']
+      skipped.push([date,'—','—',known.includes(err.message)?err.message:'Data request or validation failed'])
+     }
     }
     out.innerHTML=pulseCards([['Net ₹',results.length?money(total):'—'],['Tested',results.length],['Skipped',skip]])+dataTable(['Date','Entry','Exit','IST','Reason','Net ₹','CSV bars added to day'],results)
+    const review=document.createElement('section')
+    const columns=['Session','CE strike','PE strike','Status','Leg','IST','Reason','Net INR']
+    const audit=[...results.map(r=>[r[0],...strikes,'Tested','CE + PE',r[3],r[4],r[5]]),...skipped.map(([date,leg,time,reason])=>[date,...strikes,'Skipped',leg,time,reason,''])].sort((a,b)=>a[0].localeCompare(b[0]))
+    review.innerHTML='<div class=row><h3>Backtest review</h3><select aria-label="Backtest status"><option>All sessions</option><option>Skipped</option><option>Tested</option></select><button>Export review CSV</button></div><p>Skipped sessions are excluded from net P&amp;L. The first missing minute is shown in IST. Gaps may reflect no trades.</p><div style="overflow:auto;max-height:320px"></div>'
+    out.append(review)
+    const choice=review.querySelector('select'),download=review.querySelector('button')
+    choice.onchange=()=>{
+     const list=audit.filter(r=>!choice.selectedIndex||r[3]===choice.value)
+     review.lastElementChild.innerHTML=list.length?dataTable(columns,list):'No matching sessions.'
+     download.disabled=!list.length
+     download.onclick=()=>wideCSV('orbit-backtest-'+s+'-'+expiry,columns,list)
+    }
+    choice.onchange()
     e.target.disabled=false
    }
   }catch{panel.textContent='Check the expired contract and date range (up to 93 days).'}
@@ -478,7 +504,10 @@ function supplementDay(broker,item,reference){
   if(bar[2]>reference[9]+0.011||bar[3]<reference[10]-0.011)throw Error('CSV outside NSE daily range')
   byTime.set(bar[0],bar);added++
  }
- return {lot:item.lot,rows:[...byTime.values()].sort((a,b)=>a[0].localeCompare(b[0])),added}
+ const merged=[...byTime.values()].sort((a,b)=>a[0].localeCompare(b[0]))
+ if(added&&Number.isFinite(reference[14])&&merged.length>reference[14])throw Error('Execution count exceeded')
+ if(added&&Number.isFinite(reference[6])&&merged.reduce((n,r)=>n+Number(r[5]),0)>reference[6])throw Error('Volume exceeds NSE total')
+ return {lot:item.lot,rows:merged,added}
 }
 
 function pickContract(leg,quotes){

@@ -9,6 +9,19 @@ const extra=scope.verifiedSupplement(item,ref,broker)
 assert.equal(extra.rows.length,1)
 assert.equal(extra.rows[0][0],b[0])
 assert.equal(broker.rows.length,1)
+const check=ref.slice()
+check[6]=2
+assert.throws(()=>scope.verifiedSupplement(item,check,broker),/Volume exceeds/)
+check[6]=3
+assert.equal(scope.verifiedSupplement(item,check,broker).rows.length,1)
+check[14]=1
+assert.throws(()=>scope.supplementDay(broker,item,check),/Execution count/)
+const failures=[]
+const paired=(ce,pe)=>scope.pairedDay(ce,pe,'09:15','09:16',1,0,0,0,(...args)=>failures.push(args))
+paired(broker,{lot:65,rows:[a,b]})
+paired(broker,{})
+paired(broker,{lot:1,rows:[a]})
+assert.deepEqual(failures,[['Missing minute','CE','09:16'],['No session bars','PE','09:15'],['Lot mismatch','CE + PE','09:15']])
 assert.throws(()=>scope.verifiedSupplement({...item,lot:60},ref,broker))
 assert.throws(()=>scope.verifiedSupplement({...item,rows:[[b[0],12,22,10,11,1]]},ref,broker))
 assert.equal(scope.verifiedSupplement({...item,rows:[[b[0],12,15,10,11,0]]},ref,broker),null)
