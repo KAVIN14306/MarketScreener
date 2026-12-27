@@ -116,11 +116,16 @@ async function radarPage(i){
  const patternDesk=document.createElement('div')
  volume.before(patternDesk)
  patternDesk.innerHTML='<div class=row><select id=ptName aria-label="Pattern"><option>All patterns</option><option>Double bottom</option><option>Double top</option><option>Ascending triangle</option><option>Descending triangle</option><option>Symmetrical triangle</option></select><select id=ptState aria-label="Status"><option>All states</option><option>Forming</option><option>Break up</option><option>Break down</option></select><button id=ptCsv>Export CSV</button></div><div class=row id=ptStats></div><details><summary>How Orbit finds patterns</summary>Daily closes only. Double turns require two local extremes 8–42 sessions apart, within 2%, and a 5% reversal. Triangles use three 10-session ranges with narrowing boundaries. Breaks compare the latest close with the prior pattern boundary. These are approximate matches.</details>'
- for(const name of ['Bull flag','Bear flag','Rising wedge','Falling wedge','Rising channel','Falling channel','Rectangle']){
+ for(const name of ['Bull flag','Bear flag','Rising wedge','Falling wedge','Rising channel','Falling channel','Rectangle','Triple bottom','Triple top','Head and shoulders','Inverse head and shoulders','Broadening formation','Bull pennant','Bear pennant']){
   $('ptName').add(new Option(name,name))
  }
  patternDesk.querySelector('details').append(' Channels and wedges use fitted highs and lows across four five-session blocks. Flags require an 8% move over ten sessions followed by a ten-session pullback of at most half the move. Dashed line = tested boundary. Select a chart to enlarge it.')
  const preview=document.createElement('div')
+ patternDesk.querySelector('details').append(' Triple turns use three pivots within 2%. Head and shoulders requires a central extreme at least 3% beyond both shoulders. Pennants narrow after an 8% move. Broadening formations expand across four five-session blocks.')
+ const chips=document.createElement('div')
+ chips.style.cssText='display:flex;overflow:auto;gap:6px;padding:8px 0'
+ chips.setAttribute('aria-label','Pattern counts before status filter')
+ patternDesk.append(chips)
  patternDesk.append(preview)
  function loadCloses(){
   const dates=d.dates.filter(x=>x<=d.date).sort()
@@ -241,6 +246,7 @@ async function radarPage(i){
   if(patterns){
    const ticket=request
    preview.replaceChildren()
+   chips.replaceChildren()
    $('ptCsv').disabled=$('rdPrev').disabled=$('rdNext').disabled=true
    $('rdCount').textContent='Checking daily closes…'
    $('ptStats').replaceChildren()
@@ -252,17 +258,26 @@ async function radarPage(i){
      $('rdCount').textContent='History unavailable. Change a filter to retry.'
      return
     }
-    const all=[],series=new Map()
+    const all=[],series=new Map(),counts=new Map()
     for(const [s,,close] of rows){
      const prices=recentCloses(parts,s,close)
      if(!prices)continue
      series.set(s,prices)
      for(const [name,state,level] of orbitPatterns(prices)){
+      counts.set(name,(counts.get(name)||0)+1)
       if($('ptName').selectedIndex&&$('ptName').value!==name)continue
       all.push([s,name,state,close,level,+((close/level-1)*100).toFixed(2),daily[s][9]])
      }
     }
     $('ptStats').innerHTML=pulseCards([['Scanned',series.size],['Skipped',rows.length-series.size],['Break up',all.filter(r=>r[2]==='Break up').length],['Break down',all.filter(r=>r[2]==='Break down').length]])
+    for(const [name,count] of [['All patterns',[...counts.values()].reduce((a,b)=>a+b,0)],...[...counts].sort((a,b)=>b[1]-a[1])]){
+     const chip=document.createElement('button'),active=$('ptName').value===name
+     chip.textContent=name+' · '+count
+     chip.style.cssText='white-space:nowrap;flex:none;border-radius:18px;'+(active?'background:#10675e;color:white':'')
+     chip.setAttribute('aria-pressed',String(active))
+     chip.onclick=()=>{$('ptName').value=name;$('ptName').dispatchEvent(new Event('input',{bubbles:true}))}
+     chips.append(chip)
+    }
     const list=all.filter(r=>!$('ptState').selectedIndex||$('ptState').value===r[2]).sort((a,b)=>Math.abs(a[5])-Math.abs(b[5]))
     const labels=['Symbol','Pattern','Status','Close','Boundary','Distance %','RS']
     $('ptCsv').disabled=!list.length
@@ -833,6 +848,19 @@ function orbitPatterns(prices){
   }
   const b=turns.pop()
   if(b==null||p.length-b>16)continue
+  const [left,mid]=turns.slice(-2)
+  if(mid-left>=6&&b-mid>=6&&Math.abs(p[left]/p[b]-1)<=.02){
+   const first=Math.max(...y.slice(left+1,mid)),second=Math.max(...y.slice(mid+1,b))
+   const neck=Math.max(first,second)
+   const head=Math.min(y[left],y[b])-y[mid]>=.03*p[mid]
+   const triple=Math.max(p[left],p[mid],p[b])/Math.min(p[left],p[mid],p[b])<=1.02
+   if((head||triple)&&Math.abs(first-second)<=.03*p[mid]&&
+      Math.min(first-y[left],second-y[b])>=.04*p[mid]&&
+      Math.max(...y.slice(b))<=neck&&Math.min(...y.slice(b),sign*last)>=y[b]){
+    const label=head?(sign>0?'Inverse head and shoulders':'Head and shoulders'):(sign>0?'Triple bottom':'Triple top')
+    out.push([label,sign*last>neck?(sign>0?'Break up':'Break down'):'Forming',sign*neck])
+   }
+  }
   for(const a of turns.reverse()){
    if(b-a<8||b-a>42||Math.abs(p[b]/p[a]-1)>.02)continue
    const neck=Math.max(...y.slice(a+1,b))
@@ -862,6 +890,9 @@ function orbitPatterns(prices){
  const widths=highs.map((v,i)=>v-lows[i])
  const slope=v=>v.slice(1).every((x,i)=>x>v[i])?1:v.slice(1).every((x,i)=>x<v[i])?-1:0
  const dir=slope(highs)
+ if(dir===1&&slope(lows)===-1&&widths[0]>0&&widths[3]>1.5*widths[0]&&widths[3]>.05*p.at(-1)){
+  record('Broadening formation',highs[3],lows[3])
+ }
  if(Math.min(...widths)>.012*p.at(-1)){
   const fit=v=>v[3]+(v[3]-v[0])/5
   const stable=v=>Math.max(...v)/Math.min(...v)<=1.35
@@ -875,6 +906,10 @@ function orbitPatterns(prices){
  const pole=p.at(-11)-p.at(-21),side=Math.sign(pole)
  if(Math.abs(pole)>=.08*p.at(-21)){
   const pull=p.slice(-10).map(v=>side*(p.at(-11)-v))
+  if(Math.min(...pull)>=0&&Math.max(...pull)<=.5*Math.abs(pole)&&
+     highs[3]<highs[2]&&lows[3]>lows[2]&&widths[3]<.75*widths[2]){
+   record(side>0?'Bull pennant':'Bear pennant',highs[3],lows[3])
+  }
   if(Math.min(...pull)>=0&&Math.max(...pull)<=.5*Math.abs(pole)&&
      highs[3]*side<highs[2]*side&&lows[3]*side<lows[2]*side&&pull[9]>pull[0]){
    record(side>0?'Bull flag':'Bear flag',Math.max(...highs.slice(2)),Math.min(...lows.slice(2)))

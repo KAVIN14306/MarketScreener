@@ -3,6 +3,16 @@ const assert=require('node:assert/strict')
 const {orbitPatterns}=require('./radar')
 for(const sign of [1,-1]){
  const mirror=x=>sign===1?x:220-x
+ const three=Array(64).fill(106)
+ three[24]=three[39]=three[54]=100
+ three[63]=108
+ assert.ok(orbitPatterns(three.map(mirror)).some(r=>r[0]===(sign===1?'Triple bottom':'Triple top')))
+ three[39]=93
+ assert.ok(orbitPatterns(three.map(mirror)).some(r=>r[0]===(sign===1?'Inverse head and shoulders':'Head and shoulders')))
+ const pennant=Array(43).fill(100).concat([101,102,103,104,105,106,107,108,109,110,109,105,108,106,107,108,106,107,107,107,111])
+ assert.ok(orbitPatterns(pennant.map(mirror)).some(r=>r[0]===(sign===1?'Bull pennant':'Bear pennant')))
+ const wider=Array(43).fill(100).concat([1,2,3,4].flatMap(n=>[100+n,100-n,100,100,100]),105)
+ assert.ok(orbitPatterns(wider).some(r=>r[0]==='Broadening formation'))
  const flag=Array(43).fill(100).concat([101,102,103,104,105,106,107,108,109,110,109,108,109,108,107,108,107,106,107,106,111])
  assert.ok(orbitPatterns(flag.map(mirror)).some(r=>r[0]===(sign>0?'Bull flag':'Bear flag')&&r[1]===(sign>0?'Break up':'Break down')))
  for(const shape of ['channel','wedge','Rectangle']){
