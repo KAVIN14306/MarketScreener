@@ -114,3 +114,8 @@ const basisF=[];basisF[3]=-28774300000;basisF[10]=21933700000
 const fel=ctx.applyEarnings('FEL',1,'2026-12-24',ctx.fillFinancials(['2022-03-31'],null,null),basisF,null)
 assert.equal(fel.f[4].toFixed(2),'54.23')
 assert.equal(basisF[2],undefined)
+const stock=(s,n)=>{const x=[s];x[8]=x[22]=x[21]=n;return x}
+const ratings=ctx.strengthRanks([stock('A',-1),stock('B',0),stock('C',0),stock('D',2),stock('E',null)])
+assert.deepEqual([...ratings.values()],[1,50,50,99])
+assert.equal(ctx.strengthRanks([stock('S',1)]).get('S'),50)
+console.log('Relative strength ranks passed')

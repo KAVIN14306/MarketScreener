@@ -42,6 +42,7 @@ async function radarPage(i){
  'Breakout quality':r=>grade(r)!=null,'Volume spikes':()=>true,'Delivery %':r=>Number.isFinite(r[3]),'Above delivery average':r=>r[15]!=null&&r[3]>r[15],
  'Penny stocks':()=>true,
  'Breakdown':()=>true,
+ 'Relative strength':()=>true,
  'Momentum':()=>true,
  'Momentum acceleration':r=>r[6]>0&&r[7]>0&&r[6]*4>r[7]&&r[5]>1&&r[1]>=.9*r[17]&&r[17]>0,
  'Trend template':r=>r[13]==='Yes'&&r[18]>0&&r[1]>=1.3*r[18]&&r[1]>=.75*r[17]&&r[9]>=70,
@@ -101,6 +102,16 @@ async function radarPage(i){
  volume.before(momentum)
  momentum.innerHTML='<div class=row><select id=moPreset aria-label="Momentum preset"><option>All stocks</option><option>Within 5% of high</option><option>Volume ≥ 2×</option><option>RSI 60–80</option><option>Positive 1M and 3M</option><option>Accelerating</option></select><select id=moSort aria-label="Momentum sort"><option>Orbit score</option><option>1M return</option><option>3M return</option><option>6M return</option></select><button id=moCsv>Export momentum</button></div><p>Orbit score · NSE percentile ranks weighted 30% each for 1M and 3M returns, 20% for 6M, 10% for volume vs 50 sessions and 10% for acceleration (3 × 1M minus 3M). Missing inputs leave the score blank. Returns use 21, 63 and 126 sessions.</p>'
  let ranked
+ const strength=document.createElement('div')
+ volume.before(strength)
+ const industries=[...new Set(Object.values(dir.members).map(v=>v[0]).filter(Boolean))].sort()
+ strength.innerHTML='<div class=row><select id=strIndustry aria-label="Industry"><option value="">All industries</option></select><label><input type=checkbox id=strStage> Stage 2 only</label><label>Min market cap ₹ cr <input id=strCap type=number min=0 value=0 style="width:105px"></label><button id=strExport>Export ratings</button></div><p>Orbit RS · 1–99 percentile of weighted price returns over 3M (50%), 6M (30%) and 12M (20%). Requires all three periods. Industry leaders use mean rating with at least three mapped stocks.</p><div class=row id=strLeaders></div><small id=strNote></small>'
+ for(const name of industries)$('strIndustry').add(new Option(name,name))
+ let ratings,capInfo
+ $('strLeaders').onclick=e=>{
+  const b=e.target.closest('button')
+  if(b){$('strIndustry').value=b.value;offset=0;draw()}
+ }
  const previousDate=d.dates?.filter(x=>x<d.date).sort().at(-1)
  $('rsBands').onclick=e=>{
   const b=e.target.closest('button')
@@ -142,7 +153,10 @@ async function radarPage(i){
   falls.hidden=!isFall
   const isPenny=$('rdScan').value==='Penny stocks'
   penny.hidden=!isPenny
-  $('rdScan').parentElement.nextElementSibling.hidden=spikes||isDelivery||isRange||isRS||isMomentum||isFall||isPenny
+  const isStrength=$('rdScan').value==='Relative strength'
+  strength.hidden=!isStrength
+  $('rdScan').parentElement.nextElementSibling.hidden=spikes||isDelivery||isRange||isRS||isMomentum||isFall||isPenny||isStrength
+  if(isStrength)ratings??=strengthRanks(d.rows)
   request++
   const rows=[]
   for(const r of d.rows){
@@ -151,7 +165,7 @@ async function radarPage(i){
    if(!r[0].includes($('rdQuery').value.toUpperCase())||!tests[$('rdScan').value](r,f))continue
    const baseline=r[period===21?23:24]
    const ratio=spikes&&!legacy?(baseline>0?r[4]/baseline:null):r[5]
-   if([['rdRS',r[9]],['rdROE',f[1]],['rdVol',ratio],['rdSales',f[4]]].some(([id,v])=>$(id).value!==''&&(v==null||v<val(id))))continue
+   if([['rdRS',isStrength?ratings.get(r[0]):r[9]],['rdROE',f[1]],['rdVol',ratio],['rdSales',f[4]]].some(([id,v])=>$(id).value!==''&&(v==null||v<val(id))))continue
    if(spikes){
     const move=r[2]==null?'—':r[2]>0?'Up':r[2]<0?'Down':'Flat'
     if(ratio>=1&&(!$('vMove').selectedIndex||$('vMove').value===move))rows.push([r[0],ratio,move,r[2],r[1],r[4],baseline??null,r[9],r[11],r[3]])
@@ -159,7 +173,7 @@ async function radarPage(i){
    }
    rows.push([r[0],grade(r),r[1],r[2],r[9],r[5],r[3],r[15],r[13],r[12],r[19],r[20],f[1],f[4],f[5]])
   }
-  if(isRS||isMomentum){
+  if(isRS||isMomentum||isStrength){
    if(isRS){
    if(previousDate&&!priorRS&&!loadingRS){
     loadingRS=true
@@ -194,6 +208,38 @@ async function radarPage(i){
      .sort((a,b)=>(b[key]??-Infinity)-(a[key]??-Infinity)||a[0].localeCompare(b[0]))
     $('moCsv').disabled=!list.length
     $('moCsv').onclick=()=>wideCSV('orbit-momentum-'+d.date,labels,list)
+   }
+   if(isStrength){
+    if(!capInfo){
+     capInfo={caps:{},note:'Loading market caps…'}
+     api('/market-caps').catch(()=>({caps:{},note:'Market caps unavailable'})).then(data=>{
+      capInfo=data
+      if(box.isConnected&&$('rdScan').value==='Relative strength')draw()
+     })
+    }
+    const groups=new Map()
+    for(const [symbol,rating] of ratings){
+     const industry=dir.members[symbol]?.[0]
+     if(!industry)continue
+     if(!groups.has(industry))groups.set(industry,[])
+     groups.get(industry).push(rating)
+    }
+    const leaders=[...groups].filter(([,v])=>v.length>=3).map(([k,v])=>[k,avg(v),v.length]).sort((a,b)=>b[1]-a[1])
+    $('strLeaders').replaceChildren()
+    for(const [name,score,n] of leaders.slice(0,5)){
+     const b=document.createElement('button')
+     b.value=name;b.textContent=name+' · '+score.toFixed(1)+' ('+n+')'
+     b.style.background='linear-gradient(90deg,#11806566 '+score+'%,transparent 0)'
+     $('strLeaders').append(b)
+    }
+    $('strNote').textContent=ratings.size+' rated · '+(capInfo.note||'')
+    labels=['Symbol','Orbit RS','Industry','Stage 2','Close','3M %','6M %','12M %','Cap ₹ cr']
+    list=rows.map(([s])=>{
+     const r=daily[s],cap=capInfo.caps?.[s]
+     return [s,ratings.get(s),dir.members[s]?.[0],r[13],r[1],r[8],r[22],r[21],cap>0?cap/1e7:null]
+    }).filter(r=>r[1]!=null&&(!$('strIndustry').value||r[2]===$('strIndustry').value)&&(!$('strStage').checked||r[3]==='Yes')&&(!(val('strCap')>0)||r[8]>=val('strCap'))).sort((a,b)=>b[1]-a[1]||b[5]-a[5])
+    $('strExport').disabled=!list.length
+    $('strExport').onclick=()=>wideCSV('orbit-strength-'+d.date,labels,list)
    }
    const dates=d.dates.filter(x=>x<=d.date).sort()
    historyPromise??=Promise.all([0,15,30,45,60].map(async back=>{
@@ -537,6 +583,17 @@ function pennyQuality(pe,f){
 function lowerClose(row,quote,date){
  if(!quote||quoteDate(quote[10])!==date||!Number.isFinite(quote[14])||quote[14]<=0||!Number.isFinite(row[1]))return null
  return Math.abs(row[1]-quote[14])<0.005?'At limit':'Away'
+}
+function strengthRanks(rows){
+ const ranked=rows.filter(r=>[8,22,21].every(i=>Number.isFinite(r[i]))).map(r=>[r[0],Math.round(100*(5*r[8]+3*r[22]+2*r[21]))]).sort((a,b)=>a[1]-b[1])
+ const scores=new Map()
+ for(let i=0,j;i<ranked.length;i=j){
+  j=i+1
+  while(j<ranked.length&&ranked[j][1]===ranked[i][1])j++
+  const rank=ranked.length===1?50:Math.round(1+49*(i+j-1)/(ranked.length-1))
+  for(let k=i;k<j;k++)scores.set(ranked[k][0],rank)
+ }
+ return scores
 }
 function momentumRanks(rows){
  const data=rows.filter(r=>[7,8,22,5].every(k=>Number.isFinite(r[k]))).map(r=>[r[0],r[7],r[8],r[22],r[5],3*r[7]-r[8]])
