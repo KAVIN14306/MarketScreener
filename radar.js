@@ -108,6 +108,29 @@ async function radarPage(i){
  strength.innerHTML='<div class=row><select id=strIndustry aria-label="Industry"><option value="">All industries</option></select><label><input type=checkbox id=strStage> Stage 2 only</label><label>Min market cap ₹ cr <input id=strCap type=number min=0 value=0 style="width:105px"></label><button id=strExport>Export ratings</button></div><p>Orbit RS · 1–99 percentile of weighted price returns over 3M (50%), 6M (30%) and 12M (20%). Requires all three periods. Industry leaders use mean rating with at least three mapped stocks.</p><div class=row id=strLeaders></div><small id=strNote></small>'
  for(const name of industries)$('strIndustry').add(new Option(name,name))
  let ratings,capInfo
+ const mansfield=document.createElement('section')
+ strength.append(mansfield)
+ let selection=0
+ async function inspectStrength(symbol){
+  const id=++selection
+  mansfield.textContent='Comparing '+symbol+' with Nifty 50…'
+  try{
+   const [stock,index]=await Promise.all([symbol,'NIFTY50'].map(s=>api('/studio?s='+encodeURIComponent(s))))
+   if(id!==selection||!mansfield.isConnected)return
+   const series=mansfieldSeries(stock.rows,index.rows,d.date)
+   if(!series.length)throw Error()
+   const last=series.at(-1),points=series.slice(-52)
+   const scale=Math.max(1,...points.map(r=>Math.abs(r[3])))
+   const width=640/points.length
+   mansfield.innerHTML='<h3>'+safeText(symbol)+' vs Nifty 50 · Mansfield RS</h3>'+
+    pulseCards([['Latest common close',last[0]],['RS vs 52W mean',last[3].toFixed(2)+'%'],['Positive weeks',points.filter(r=>r[3]>0).length+' / '+points.length]])+
+    '<svg viewBox="0 0 640 140" style="width:100%;max-height:180px" role="img" aria-label="Weekly relative strength around zero"><path d="M0 70H640" stroke="#8298ac"/>'+points.map((r,i)=>{
+     const h=Math.abs(r[3])*64/scale
+     return '<rect x="'+(i*width)+'" y="'+(r[3]>0?70-h:70)+'" width="'+width*.85+'" height="'+h+'" fill="'+(r[3]>=0?'#13b394':'#db5475')+'"><title>'+safeText(r[0])+' · '+r[3].toFixed(2)+'%</title></rect>'
+    }).join('')+'</svg><p>Weekly stock / index close divided by its 52-week mean, minus one, as a percentage. Yahoo Finance daily closes. Latest week may be partial. Missing weeks restart the window.</p><button>Export weekly values</button>'
+   mansfield.querySelector('button').onclick=()=>wideCSV('orbit-mansfield-'+symbol,['Date','Ratio','52W mean','Mansfield %'],series)
+  }catch{if(id===selection)mansfield.textContent=symbol+' · Need 52 consecutive weeks of shared prices.'}
+ }
  $('strLeaders').onclick=e=>{
   const b=e.target.closest('button')
   if(b){$('strIndustry').value=b.value;offset=0;draw()}
@@ -210,6 +233,7 @@ async function radarPage(i){
     $('moCsv').onclick=()=>wideCSV('orbit-momentum-'+d.date,labels,list)
    }
    if(isStrength){
+    if(!mansfield.hasChildNodes())mansfield.textContent='Select a symbol below for its 52-week Mansfield RS chart.'
     if(!capInfo){
      capInfo={caps:{},note:'Loading market caps…'}
      api('/market-caps').catch(()=>({caps:{},note:'Market caps unavailable'})).then(data=>{
@@ -269,6 +293,12 @@ async function radarPage(i){
    })
    $('rdRows').querySelectorAll('tbody tr').forEach((tr,i)=>{
     const n=page[i][1]
+    if(isStrength){
+     const button=document.createElement('button')
+     button.textContent=page[i][0]
+     button.onclick=()=>{inspectStrength(page[i][0]);mansfield.scrollIntoView({block:'nearest'})}
+     tr.cells[0].replaceChildren(button)
+    }
     if(n!=null)tr.cells[1].style.background='linear-gradient(90deg,'+(n<30?'#e8963d66':n>70?'#15b29366':'#5881e366')+' '+n+'%,transparent 0)'
    })
    $('rdCount').textContent=list.length+' matches · page '+(offset/100+1)
@@ -583,6 +613,27 @@ function pennyQuality(pe,f){
 function lowerClose(row,quote,date){
  if(!quote||quoteDate(quote[10])!==date||!Number.isFinite(quote[14])||quote[14]<=0||!Number.isFinite(row[1]))return null
  return Math.abs(row[1]-quote[14])<0.005?'At limit':'Away'
+}
+function mansfieldSeries(stock,index,asOf){
+ const benchmark=new Map(index.filter(r=>Number.isFinite(r[4])&&r[4]>0).map(r=>[r[0],r[4]]))
+ const weeks=new Map()
+ for(const [date,,,,close] of stock){
+  if(date>asOf||!benchmark.has(date)||!Number.isFinite(close)||close<=0)continue
+  const week=Math.floor((Date.parse(date)/86400000+3)/7)
+  if(Number.isFinite(week)&&(!weeks.has(week)||weeks.get(week)[0]<date))weeks.set(week,[date,close/benchmark.get(date)])
+ }
+ let previous,window=[],out=[]
+ for(const [week,[date,ratio]] of [...weeks].sort((a,b)=>a[0]-b[0])){
+  if(previous!==week-1){window=[];out=[]}
+  previous=week
+  window.push(ratio)
+  if(window.length>52)window.shift()
+  if(window.length===52){
+   const mean=window.reduce((a,b)=>a+b,0)/52
+   out.push([date,ratio,mean,100*(ratio/mean-1)])
+  }
+ }
+ return out
 }
 function strengthRanks(rows){
  const ranked=rows.filter(r=>[8,22,21].every(i=>Number.isFinite(r[i]))).map(r=>[r[0],Math.round(100*(5*r[8]+3*r[22]+2*r[21]))]).sort((a,b)=>a[1]-b[1])

@@ -119,3 +119,13 @@ const ratings=ctx.strengthRanks([stock('A',-1),stock('B',0),stock('C',0),stock('
 assert.deepEqual([...ratings.values()],[1,50,50,99])
 assert.equal(ctx.strengthRanks([stock('S',1)]).get('S'),50)
 console.log('Relative strength ranks passed')
+const weeks=Array.from({length:53},(_,i)=>[new Date(Date.UTC(2025,0,6+7*i)).toISOString().slice(0,10),0,0,0,100])
+const prices=weeks.map(r=>r.slice())
+prices[52][4]=120
+const series=ctx.mansfieldSeries(prices,weeks,'2026-12-31')
+assert.equal(series.length,2)
+assert.equal(series[0][3],0)
+assert.ok(Math.abs(series[1][3]-100*(1.2/(52.2/52)-1))<1e-8)
+assert.equal(ctx.mansfieldSeries(prices,weeks.filter((_,i)=>i!==25),'2026-12-31').length,0)
+assert.equal(ctx.mansfieldSeries(prices,weeks,weeks[51][0]).length,1)
+console.log('Mansfield window, gaps and cutoffs passed')
